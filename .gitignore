@@ -1,0 +1,26 @@
+# 依赖
+node_modules/
+
+# 数据库（第二版 SQLite 文件，不入库，每人本地一份）
+*.db
+*.db-journal
+data/
+
+# 环境变量（含密钥，绝不入库）
+.env
+.env.local
+.env.*.local
+
+# 日志
+*.log
+npm-debug.log*
+
+# 编辑器/系统
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# 构建产物（第二版如有）
+dist/
+build/
