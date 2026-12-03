@@ -140,11 +140,16 @@ App.views.studentHome = function () {
 };
 
 // 开始打卡：以今天为开始日，状态置为进行中，并跳转到该计划的今日打卡页
-App.views._startPlan = function (planId) {
-  App.storage.update(planId, function (plan) {
-    plan.status = 'active';
-    plan.startedAt = new Date().getTime();
-  });
+App.views._startPlan = async function (planId) {
+  try {
+    await App.storage.update(planId, function (plan) {
+      plan.status = 'active';
+      plan.startedAt = new Date().getTime();
+    });
+  } catch (e) {
+    alert('操作失败：' + e.message);
+    return;
+  }
   App.router.go('todayCheckin', { planId: planId });
 };
 
@@ -155,9 +160,14 @@ App.views._studentJumpToPlan = function (planId) {
 };
 
 // 删除计划：确认后删除计划及关联打卡/点评
-App.views._deletePlan = function (planId, name) {
+App.views._deletePlan = async function (planId, name) {
   if (!confirm('确定删除「' + name + '」及其全部打卡和点评？此操作不可恢复。')) return;
-  App.storage.deletePlan(planId);
+  try {
+    await App.storage.deletePlan(planId);
+  } catch (e) {
+    alert('删除失败：' + e.message);
+    return;
+  }
   App.state.setToast('已删除「' + name + '」');
   App.router.go('studentHome');
 };

@@ -1,0 +1,19 @@
+{
+  "name": "yoga-checkin",
+  "version": "2.0.0",
+  "description": "瑜伽打卡应用 V2 — Node.js + SQLite 后端",
+  "main": "server/server.js",
+  "scripts": {
+    "dev": "node server/server.js",
+    "start": "node server/server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "better-sqlite3": "^13.2.0",
+    "cors": "^2.8.6",
+    "express": "^5.3.0"
+  }
+}

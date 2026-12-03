@@ -416,10 +416,12 @@ App.views._jumpToBlock = function (tab, blockId) {
 };
 
 // ===== 点赞 / 删除 =====
-// 老师快速点赞：直接点👍，自动存一条内容为👍的点评（独立记录），同一天同一学员同一计划只允许一条
-App.views._teacherQuickLike = function (dateStr, userEnc, planNameEnc, planId, fromTab) {
+// 老师快速点赞：调后端 addComment，缓存层处理去重
+App.views._teacherQuickLike = async function (dateStr, userEnc, planNameEnc, planId, fromTab) {
   var user = decodeURIComponent(userEnc);
   var tab = fromTab || 'today';
+
+  // 先查缓存是否已点赞
   var all = App.storage.getAllComments();
   for (var i = 0; i < all.length; i++) {
     if (all[i].date === dateStr && (all[i].user || '我') === user && all[i].content === '👍' && App.storage.commentMatchesPlan(all[i], planId, planNameEnc)) {
@@ -428,24 +430,32 @@ App.views._teacherQuickLike = function (dateStr, userEnc, planNameEnc, planId, f
       return;
     }
   }
-  all.push({
-    date: dateStr,
-    planId: planId,
-    planName: planNameEnc,
-    user: user,
-    content: '👍',
-    id: 'cm_like_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
-    createdAt: Date.now()
-  });
-  localStorage.setItem('comments', JSON.stringify(all));
+
+  try {
+    await App.storage.addComment({
+      date: dateStr,
+      planId: planId,
+      planName: decodeURIComponent(planNameEnc),
+      user: user,  // storage 会反查 userId
+      content: '👍'
+    });
+  } catch (e) {
+    alert('点赞失败：' + e.message);
+    return;
+  }
   App.state.setToast('已点赞 👍');
   App.router.go('teacherHome', { tab: tab });
 };
 
 // 删除单条评论（点赞或文字点评），带确认框
-App.views._deleteComment = function (commentId, fromTab) {
+App.views._deleteComment = async function (commentId, fromTab) {
   if (!confirm('确认删除这条评论？')) return;
-  App.storage.deleteCommentById(commentId);
+  try {
+    await App.storage.deleteCommentById(commentId);
+  } catch (e) {
+    alert('删除失败：' + e.message);
+    return;
+  }
   App.state.setToast('已删除');
   App.router.go('teacherHome', { tab: fromTab || 'today' });
 };

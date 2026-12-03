@@ -259,7 +259,7 @@ App.views.createPlan = function () {
   };
 
   // 保存计划
-  App.views._savePlan = function () {
+  App.views._savePlan = async function () {
     var name = document.getElementById('goal-name').value.trim();
     if (!name) { alert('请填写目标名称'); return; }
     if (actions.length === 0) { alert('请至少添加一个动作'); return; }
@@ -272,21 +272,28 @@ App.views.createPlan = function () {
       if (!period.num || period.num < 1) { alert('请填写周期时长数字'); return; }
     }
 
-    if (editPlanId) {
-      // 编辑模式：保留 id / status / startedAt / user / createdAt，更新 name/actions/period
-      App.storage.updatePlan(editPlanId, function (plan) {
-        plan.name = name;
-        plan.actions = actions.slice();
-        plan.period = period;
-      });
-      App.state.setToast('计划「' + name + '」已更新');
-    } else {
-      App.storage.addPlan({
-        name: name,
-        actions: actions.slice(),
-        period: period
-      });
-      App.state.setToast('计划「' + name + '」已保存');
+    try {
+      if (editPlanId) {
+        // 编辑模式
+        await App.storage.updatePlan(editPlanId, function (plan) {
+          plan.name = name;
+          plan.actions = actions.slice();
+          plan.periodCount = period.num || 1;
+          plan.periodUnit = period.unit;
+        });
+        App.state.setToast('计划「' + name + '」已更新');
+      } else {
+        await App.storage.addPlan({
+          name: name,
+          actions: actions.slice(),
+          periodCount: period.num || 1,
+          periodUnit: period.unit
+        });
+        App.state.setToast('计划「' + name + '」已保存');
+      }
+    } catch (e) {
+      alert('保存失败：' + e.message);
+      return;
     }
 
     // 清临时状态，避免返回该页时残留

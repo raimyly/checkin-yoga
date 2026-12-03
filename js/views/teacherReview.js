@@ -84,45 +84,31 @@ App.views.teacherReview = function (params) {
       '</main>';
   }
 
-  App.views._submitComment = function (dateStr, planNameEnc, userEnc, fromTab, planId) {
+  App.views._submitComment = async function (dateStr, planNameEnc, userEnc, fromTab, planId) {
     var ta = document.getElementById('comment-text');
     var content = ta.value.trim();
     if (!content) { alert('请填写点评内容'); return; }
-    var all = App.storage.getAllComments();
+
     var user = userEnc ? decodeURIComponent(userEnc) : '我';
-    var filtered = [];
-    var replaced = false;
-    for (var i = 0; i < all.length; i++) {
-      // 只替换该计划下已有的"文字点评"（非👍），保留👍和其他计划的点评
-      if (all[i].date === dateStr && (all[i].user || '我') === user && all[i].content !== '👍' && App.storage.commentMatchesPlan(all[i], planId, planNameEnc)) {
-        if (!replaced) {
-          filtered.push({
-            id: all[i].id,
-            date: dateStr,
-            planId: planId,
-            planName: planNameEnc,
-            user: user,
-            content: content,
-            createdAt: all[i].createdAt
-          });
-          replaced = true;
-        }
+
+    try {
+      if (existing) {
+        // 修改已有点评
+        await App.storage._patchComment(existing.id, content);
       } else {
-        filtered.push(all[i]);
+        // 新建点评
+        await App.storage.addComment({
+          date: dateStr,
+          planId: planId,
+          planName: planNameEnc ? decodeURIComponent(planNameEnc) : '',
+          user: user,
+          content: content
+        });
       }
+    } catch (e) {
+      alert('点评保存失败：' + e.message);
+      return;
     }
-    if (!replaced) {
-      filtered.push({
-        id: 'cm_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
-        date: dateStr,
-        planId: planId,
-        planName: planNameEnc,
-        user: user,
-        content: content,
-        createdAt: Date.now()
-      });
-    }
-    localStorage.setItem('comments', JSON.stringify(filtered));
 
     App.state.setToast('点评已保存');
     App.router.go('teacherHome', { tab: fromTab || 'today' });

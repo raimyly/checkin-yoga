@@ -1,15 +1,11 @@
-// 全局状态管理（第一版用 localStorage）
+// 全局状态管理 V2 — 登录态 + 工具函数
 var App = window.App || {};
 
 App.state = {
-  // 获取当前角色
+  // 获取当前角色（从登录用户信息取，未登录返回 null）
   getRole: function () {
-    return localStorage.getItem('role'); // 'student' | 'teacher' | null
-  },
-
-  // 设置角色（选定后锁定，不提供清除方法）
-  setRole: function (role) {
-    localStorage.setItem('role', role);
+    var u = App.storage.getCurrentUserInfo();
+    return u ? u.role : null;
   },
 
   // 一次性提示（显示后自动清除）
