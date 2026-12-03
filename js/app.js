@@ -284,7 +284,10 @@ App.app = (function () {
     setTimeout(function () { overlay.querySelector('#pwd-old').focus(); }, 50);
   }
 
-  return { boot: boot, render: render };
+  return { boot: boot, render: render, _forceLogin: function() {
+    App.router.current = null;
+    renderLogin();
+  } };
 })();
 
 // 启动（等待 storage 先加载）

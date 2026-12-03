@@ -37,6 +37,25 @@ App.storage = (function () {
     var data = null;
     try { data = await res.json(); } catch (e) {}
     if (!res.ok) {
+      // 401：token 失效 → 清本地登录态并跳回登录页
+      if (res.status === 401) {
+        _clearToken();
+        _clearUser();
+        cache.plans = [];
+        cache.checkins = [];
+        cache.comments = [];
+        // 触发登录页跳转
+        if (typeof App !== 'undefined' && App.app && typeof App.app._forceLogin === 'function') {
+          App.app._forceLogin();
+        } else {
+          // 兜底：页面有 app.js 的 boot/render 逻辑
+          App.router.current = null;
+          location.reload();
+        }
+        var authErr = new Error('登录已过期，请重新登录');
+        authErr.status = 401;
+        throw authErr;
+      }
       var msg = (data && data.error) || ('HTTP ' + res.status);
       var err = new Error(msg);
       err.status = res.status;
