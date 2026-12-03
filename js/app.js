@@ -171,7 +171,7 @@ App.app = (function () {
     });
   }
 
-  // 公共头部绑定：登出按钮、角色显示
+  // 公共头部绑定：登出按钮、角色显示、修改密码
   function bindHeaderCommon() {
     // 检查页面是否已有 header（views 层自己渲染的）
     var header = document.querySelector('.page-header, .app-header');
@@ -183,12 +183,13 @@ App.app = (function () {
     var user = App.storage.getCurrentUserInfo();
     if (!user) return;
 
-    // 在 header 右侧追加用户信息和登出
+    // 在 header 右侧追加用户信息、修改密码、登出
     var right = document.createElement('div');
     right.style.cssText = 'position:absolute;right:12px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:8px;';
     var roleLabel = { admin: '管理员', teacher: '老师', student: '学员' }[user.role] || user.role;
     right.innerHTML =
       '<span style="font-size:12px;color:#666">' + roleLabel + '：' + escapeHtml(user.nickname || user.username) + '</span>' +
+      '<button id="change-pwd-btn" style="font-size:12px;padding:4px 10px;border:1px solid #ddd;border-radius:14px;background:#fff;cursor:pointer">改密</button>' +
       '<button id="logout-btn" style="font-size:12px;padding:4px 10px;border:1px solid #ddd;border-radius:14px;background:#fff;cursor:pointer">退出</button>';
     header.style.position = 'relative';
     header.appendChild(right);
@@ -198,6 +199,89 @@ App.app = (function () {
       App.router.current = null;
       renderLogin();
     });
+
+    document.getElementById('change-pwd-btn').addEventListener('click', openChangePasswordModal);
+  }
+
+  // 修改密码弹窗
+  function openChangePasswordModal() {
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML =
+      '<div class="modal-box">' +
+      '  <h3>修改密码</h3>' +
+      '  <input id="pwd-old" type="password" placeholder="原密码" autocomplete="current-password">' +
+      '  <input id="pwd-new" type="password" placeholder="新密码（至少6位）" autocomplete="new-password">' +
+      '  <input id="pwd-confirm" type="password" placeholder="再输一次新密码" autocomplete="new-password">' +
+      '  <div class="modal-error" id="pwd-error"></div>' +
+      '  <div class="modal-success" id="pwd-success"></div>' +
+      '  <div class="modal-btns">' +
+      '    <button class="modal-cancel" id="pwd-cancel">取消</button>' +
+      '    <button class="modal-confirm" id="pwd-confirm-btn">确认修改</button>' +
+      '  </div>' +
+      '</div>';
+    document.body.appendChild(overlay);
+
+    function closeModal() {
+      overlay.remove();
+      document.removeEventListener('keydown', onKey);
+    }
+
+    function onKey(e) {
+      if (e.key === 'Escape') closeModal();
+    }
+    document.addEventListener('keydown', onKey);
+
+    // 点击遮罩关闭
+    overlay.addEventListener('click', function (e) {
+      if (e.target === overlay) closeModal();
+    });
+
+    overlay.querySelector('#pwd-cancel').addEventListener('click', closeModal);
+
+    var errorEl = overlay.querySelector('#pwd-error');
+    var successEl = overlay.querySelector('#pwd-success');
+    var confirmBtn = overlay.querySelector('#pwd-confirm-btn');
+
+    async function doSubmit() {
+      var oldPwd = overlay.querySelector('#pwd-old').value;
+      var newPwd = overlay.querySelector('#pwd-new').value;
+      var confirmPwd = overlay.querySelector('#pwd-confirm').value;
+      errorEl.textContent = '';
+      successEl.textContent = '';
+
+      if (!oldPwd) { errorEl.textContent = '请输入原密码'; return; }
+      if (!newPwd || newPwd.length < 6) { errorEl.textContent = '新密码至少 6 位'; return; }
+      if (newPwd !== confirmPwd) { errorEl.textContent = '两次输入的新密码不一致'; return; }
+      if (oldPwd === newPwd) { errorEl.textContent = '新密码不能和原密码相同'; return; }
+
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = '修改中...';
+
+      try {
+        await App.storage.changePassword(oldPwd, newPwd);
+        successEl.textContent = '修改成功！';
+        confirmBtn.textContent = '✓ 已完成';
+        setTimeout(closeModal, 1200);
+      } catch (e) {
+        errorEl.textContent = e.message || '修改失败';
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = '确认修改';
+      }
+    }
+
+    confirmBtn.addEventListener('click', doSubmit);
+
+    // 回车提交
+    var inputs = overlay.querySelectorAll('input');
+    for (var i = 0; i < inputs.length; i++) {
+      inputs[i].addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') doSubmit();
+      });
+    }
+
+    // 聚焦第一个输入框
+    setTimeout(function () { overlay.querySelector('#pwd-old').focus(); }, 50);
   }
 
   return { boot: boot, render: render };

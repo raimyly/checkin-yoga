@@ -1043,3 +1043,95 @@ textarea.form-input {
 .media-close-btn:active {
   background: rgba(255, 255, 255, 0.5);
 }
+
+/* ========== 修改密码模态框 ========== */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 99999;
+  animation: fadeIn 0.18s ease;
+}
+.modal-box {
+  background: #fff;
+  border-radius: 14px;
+  width: 300px;
+  padding: 24px 20px 20px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+  animation: modalPop 0.2s ease;
+}
+.modal-box h3 {
+  margin: 0 0 16px;
+  font-size: 16px;
+  color: #333;
+  text-align: center;
+}
+.modal-box input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.15s;
+}
+.modal-box input:focus {
+  border-color: #4a90d9;
+}
+.modal-box .modal-error {
+  color: #e74c3c;
+  font-size: 12px;
+  min-height: 16px;
+  text-align: center;
+  margin-bottom: 8px;
+}
+.modal-box .modal-success {
+  color: #27ae60;
+  font-size: 12px;
+  text-align: center;
+  margin-bottom: 8px;
+}
+.modal-box .modal-btns {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+.modal-box .modal-cancel,
+.modal-box .modal-confirm {
+  flex: 1;
+  padding: 10px 0;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+.modal-box .modal-cancel {
+  background: #f0f0f0;
+  color: #666;
+}
+.modal-box .modal-confirm {
+  background: #4a90d9;
+  color: #fff;
+}
+.modal-box .modal-cancel:active,
+.modal-box .modal-confirm:active {
+  opacity: 0.8;
+}
+.modal-box .modal-confirm:disabled {
+  background: #a0c4e6;
+  cursor: not-allowed;
+}
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes modalPop {
+  from { opacity: 0; transform: scale(0.9) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
