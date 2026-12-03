@@ -1,59 +1,167 @@
-// 数据存储（第一版用 localStorage）
+// 数据存储层 V2 — 后端 fetch + 内存缓存
+// 读操作：同步返回缓存数据（views 层不用改）
+// 写操作：返回 Promise（views 层调用处加 await）
 App.storage = (function () {
-  var PLANS_KEY = 'plans';
-  var CHECKINS_KEY = 'checkins';
-  var COMMENTS_KEY = 'comments';
+  var TOKEN_KEY = 'auth_token';
+  var USER_KEY = 'auth_user';
 
-  // 第一版默认用户名（后期替换为登录用户名）
-  var DEFAULT_USER = '学员';
+  // 内存缓存（登录后由 initCache 填充）
+  var cache = {
+    plans: [],
+    checkins: [],
+    comments: []
+  };
+
+  function _token() { return localStorage.getItem(TOKEN_KEY); }
+  function _setToken(t) { localStorage.setItem(TOKEN_KEY, t); }
+  function _clearToken() { localStorage.removeItem(TOKEN_KEY); }
+
+  function _setUser(u) { localStorage.setItem(USER_KEY, JSON.stringify(u)); }
+  function _getUser() {
+    try { return JSON.parse(localStorage.getItem(USER_KEY)); } catch (e) { return null; }
+  }
+  function _clearUser() { localStorage.removeItem(USER_KEY); }
+
+  function _authHeaders(contentType) {
+    var h = {};
+    if (contentType) h['Content-Type'] = contentType;
+    var t = _token();
+    if (t) h['Authorization'] = 'Bearer ' + t;
+    return h;
+  }
+
+  async function _fetchJSON(url, opts) {
+    opts = opts || {};
+    opts.headers = Object.assign(_authHeaders(opts.body ? 'application/json' : null), opts.headers || {});
+    var res = await fetch(url, opts);
+    var data = null;
+    try { data = await res.json(); } catch (e) {}
+    if (!res.ok) {
+      // 401：token 失效 → 清本地登录态并跳回登录页
+      if (res.status === 401) {
+        _clearToken();
+        _clearUser();
+        cache.plans = [];
+        cache.checkins = [];
+        cache.comments = [];
+        // 触发登录页跳转
+        if (typeof App !== 'undefined' && App.app && typeof App.app._forceLogin === 'function') {
+          App.app._forceLogin();
+        } else {
+          // 兜底：页面有 app.js 的 boot/render 逻辑
+          App.router.current = null;
+          location.reload();
+        }
+        var authErr = new Error('登录已过期，请重新登录');
+        authErr.status = 401;
+        throw authErr;
+      }
+      var msg = (data && data.error) || ('HTTP ' + res.status);
+      var err = new Error(msg);
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  // ---------- 认证 ----------
+  async function login(username, password) {
+    var data = await _fetchJSON('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username: username, password: password })
+    });
+    _setToken(data.token);
+    _setUser(data.user);
+    await initCache();
+    return data.user;
+  }
+
+  async function register(username, password, nickname, role) {
+    var data = await _fetchJSON('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ username: username, password: password, nickname: nickname, role: role })
+    });
+    _setToken(data.token);
+    _setUser(data.user);
+    await initCache();
+    return data.user;
+  }
+
+  async function logout() {
+    try { await _fetchJSON('/api/auth/logout', { method: 'POST' }); } catch (e) {}
+    _clearToken();
+    _clearUser();
+    cache.plans = [];
+    cache.checkins = [];
+    cache.comments = [];
+  }
+
+  async function changePassword(oldPwd, newPwd) {
+    return _fetchJSON('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ oldPassword: oldPwd, newPassword: newPwd })
+    });
+  }
 
   function getCurrentUser() {
-    return localStorage.getItem('username') || DEFAULT_USER;
+    var u = _getUser();
+    if (!u) return '未登录';
+    // 返回 nickname（优先），无 nickname 则 username
+    return u.nickname || u.username;
   }
 
-  function _load(key) {
-    var raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : [];
+  function getCurrentUserInfo() { return _getUser(); }
+  function isLoggedIn() { return !!_token() && !!_getUser(); }
+
+  // ---------- V1 兼容映射 ----------
+  // 把后端返回的 V2 字段，附加 V1 旧字段别名，让 views 层读操作基本不用改
+  function _compatPlan(p) {
+    if (!p) return p;
+    p.period = { num: p.periodCount || 1, unit: p.periodUnit || 'week' };
+    return p;
+  }
+  function _compatCheckin(c) {
+    if (!c) return c;
+    c.mediaDataUrl = c.mediaUrl;     // V1 字段名
+    c.user = c.userName;              // V1 字段名（学员名字符串）
+    return c;
+  }
+  function _compatComment(c) {
+    if (!c) return c;
+    c.user = c.studentName;           // V1 字段名（学员名）
+    return c;
   }
 
-  function _save(key, list) {
-    localStorage.setItem(key, JSON.stringify(list));
-  }
-
-  function _uid(prefix) {
-    return prefix + '_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
-  }
-
-  // --------- 计划 ---------
-  function getAllPlans() {
-    return _load(PLANS_KEY);
-  }
-
-  function saveAllPlans(list) {
-    _save(PLANS_KEY, list);
-  }
-
-  function addPlan(plan) {
-    var list = getAllPlans();
-    plan.id = _uid('p');
-    plan.status = 'not_started'; // not_started | active | done
-    plan.createdAt = Date.now();
-    plan.user = getCurrentUser();
-    // 给每个动作加 id
-    if (plan.actions) {
-      for (var i = 0; i < plan.actions.length; i++) {
-        plan.actions[i].id = _uid('a');
-      }
+  // ---------- 缓存初始化 ----------
+  async function initCache() {
+    if (!_token()) return;
+    try {
+      var results = await Promise.all([
+        _fetchJSON('/api/plans'),
+        _fetchJSON('/api/checkins/all-sorted'),
+        _fetchJSON('/api/comments/mine').catch(function() {
+          return _fetchJSON('/api/comments/all-sorted');
+        })
+      ]);
+      cache.plans = (results[0] || []).map(_compatPlan);
+      cache.checkins = (results[1] || []).map(_compatCheckin);
+      cache.comments = (results[2] || []).map(_compatComment);
+      cache.checkins.sort(function(a, b) {
+        if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+        return a.createdAt - b.createdAt;
+      });
+    } catch (e) {
+      console.error('[storage] initCache failed:', e.message);
     }
-    list.push(plan);
-    saveAllPlans(list);
-    return plan;
   }
+
+  // ---------- 计划 ----------
+  function getAllPlans() { return cache.plans.slice(); }
+  function getAll() { return getAllPlans(); } // 兼容旧接口
 
   function getPlanById(id) {
-    var list = getAllPlans();
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].id === id) return list[i];
+    for (var i = 0; i < cache.plans.length; i++) {
+      if (cache.plans[i].id === id) return cache.plans[i];
     }
     return null;
   }
@@ -67,202 +175,273 @@ App.storage = (function () {
     return null;
   }
 
-  function updatePlan(id, updater) {
-    var list = getAllPlans();
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].id === id) {
-        updater(list[i]);
-        break;
+  // 给 actions 数组里没有 id 的补生成 V1 格式的 id
+  function _ensureActionIds(actions) {
+    if (!Array.isArray(actions)) return actions;
+    for (var i = 0; i < actions.length; i++) {
+      if (!actions[i].id) {
+        actions[i].id = 'a_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
       }
     }
-    saveAllPlans(list);
+    return actions;
   }
 
-  // 删除计划（同时清理相关打卡和点评）
-  function deletePlan(id) {
-    var plans = getAllPlans().filter(function (p) { return p.id !== id; });
-    saveAllPlans(plans);
-    var cks = getAllCheckins().filter(function (c) { return c.planId !== id; });
-    saveAllCheckins(cks);
-    var cms = getAllComments().filter(function (c) { return c.planId !== id; });
-    _save(COMMENTS_KEY, cms);
+  async function addPlan(plan) {
+    var actions = _ensureActionIds(plan.actions || []);
+    var data = await _fetchJSON('/api/plans', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: plan.name,
+        actions: actions,
+        periodCount: plan.periodCount || (plan.period && plan.period.num) || 1,
+        periodUnit: plan.periodUnit || (plan.period && plan.period.unit) || 'week'
+      })
+    });
+    data = _compatPlan(data);
+    cache.plans.unshift(data);
+    return data;
   }
 
-  // --------- 打卡记录 ---------
-  // checkin = {id, planId, planName, actionId, actionDesc, durationMinutes, mediaDataUrl, date(YYYY-MM-DD), createdAt}
-  function getAllCheckins() {
-    return _load(CHECKINS_KEY);
+  // V1 的 updatePlan(planId, updaterFn) 签名：updaterFn(planObj) 直接修改对象
+  // V2 改成：fetch 后端 PATCH，然后更新缓存
+  async function updatePlan(id, updaterOrPatch) {
+    var plan = getPlanById(id);
+    if (!plan) throw new Error('计划不存在');
+
+    var patch;
+    if (typeof updaterOrPatch === 'function') {
+      // V1 风格：updater(plan) 修改对象
+      var copy = JSON.parse(JSON.stringify(plan));
+      updaterOrPatch(copy);
+      // 计算差异
+      patch = {};
+      ['name', 'actions', 'periodCount', 'periodUnit', 'status', 'startedAt'].forEach(function(k) {
+        if (JSON.stringify(copy[k]) !== JSON.stringify(plan[k])) patch[k] = copy[k];
+      });
+    } else {
+      patch = updaterOrPatch || {};
+    }
+
+    if (Object.keys(patch).length === 0) return plan;
+
+    // 如果 patch 里有 actions，确保每个都有 id
+    if (patch.actions) patch.actions = _ensureActionIds(patch.actions);
+
+    var data = await _fetchJSON('/api/plans/' + id, {
+      method: 'PATCH',
+      body: JSON.stringify(patch)
+    });
+    data = _compatPlan(data);
+    for (var i = 0; i < cache.plans.length; i++) {
+      if (cache.plans[i].id === id) { cache.plans[i] = data; break; }
+    }
+    return data;
   }
 
-  function saveAllCheckins(list) {
-    _save(CHECKINS_KEY, list);
+  async function deletePlan(id) {
+    await _fetchJSON('/api/plans/' + id, { method: 'DELETE' });
+    cache.plans = cache.plans.filter(function(p) { return p.id !== id; });
+    cache.checkins = cache.checkins.filter(function(c) { return c.planId !== id; });
+    cache.comments = cache.comments.filter(function(c) { return c.planId !== id; });
   }
 
-  function addCheckin(checkin) {
-    var list = getAllCheckins();
-    checkin.id = _uid('c');
-    checkin.createdAt = Date.now();
-    checkin.user = getCurrentUser();
-    list.push(checkin);
-    saveAllCheckins(list);
-    return checkin;
+  // ---------- 打卡记录 ----------
+  function getAllCheckins() { return cache.checkins.slice(); }
+
+  async function addCheckin(checkin) {
+    var data = await _fetchJSON('/api/checkins', {
+      method: 'POST',
+      body: JSON.stringify({
+        planId: checkin.planId,
+        planName: checkin.planName,
+        actionId: checkin.actionId,
+        actionDesc: checkin.actionDesc,
+        durationMinutes: checkin.durationMinutes,
+        mediaUrl: checkin.mediaDataUrl || checkin.mediaUrl,
+        date: checkin.date
+      })
+    });
+    data = _compatCheckin(data);
+    cache.checkins.unshift(data);
+    return data;
   }
 
-  // 某动作在某天是否已打卡（按用户）
   function isActionCheckedToday(planId, actionId, dateStr, user) {
-    var list = getAllCheckins();
-    if (!user) user = getCurrentUser();
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].planId === planId && list[i].actionId === actionId && list[i].date === dateStr && list[i].user === user) {
+    // V1 签名里 user 参数在 V2 后端无用（后端按 token 过滤），保留兼容
+    for (var i = 0; i < cache.checkins.length; i++) {
+      var c = cache.checkins[i];
+      if (c.planId === planId && c.actionId === actionId && c.date === dateStr) {
         return true;
       }
     }
     return false;
   }
 
-  // 获取某天某学员的全部打卡记录（不传 user 则返回所有用户的）
   function getCheckinsByDate(dateStr, user) {
-    var all = getAllCheckins();
     var out = [];
-    for (var i = 0; i < all.length; i++) {
-      if (all[i].date !== dateStr) continue;
-      if (user && all[i].user !== user) continue;
-      out.push(all[i]);
+    for (var i = 0; i < cache.checkins.length; i++) {
+      if (cache.checkins[i].date !== dateStr) continue;
+      // V2 不再按 user 字符串过滤（已在后端按 token 过滤）
+      out.push(cache.checkins[i]);
     }
     return out;
   }
 
-  // 获取全部打卡记录（按日期倒序）
   function getAllCheckinsSorted() {
-    var all = getAllCheckins();
-    all.sort(function (a, b) { return b.createdAt - a.createdAt; });
+    var all = cache.checkins.slice();
+    all.sort(function(a, b) { return b.createdAt - a.createdAt; });
     return all;
   }
 
-  // --------- 老师点评 ---------
-  // comment = {id, date(YYYY-MM-DD), planName, content, createdAt}
-  function getAllComments() {
-    return _load(COMMENTS_KEY);
-  }
+  // ---------- 老师点评 ----------
+  function getAllComments() { return cache.comments.slice(); }
 
-  function addComment(comment) {
-    var list = getAllComments();
-    comment.id = _uid('cm');
-    comment.createdAt = Date.now();
-    if (!comment.user) comment.user = getCurrentUser();
-    list.push(comment);
-    _save(COMMENTS_KEY, list);
-    return comment;
-  }
-
-  // 某天某学员是否已点评
-  function isDateCommented(dateStr, user) {
-    var list = getAllComments();
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].date === dateStr && list[i].user === user) return true;
+  async function addComment(comment) {
+    // 反查 studentUserId：V1 views 只传 userName 字符串，需要从缓存里找 userId
+    var studentUserId = comment.studentUserId || comment.studentId;
+    if (!studentUserId && comment.userName) {
+      for (var ci = 0; ci < cache.checkins.length; ci++) {
+        if (cache.checkins[ci].userName === comment.userName) {
+          studentUserId = cache.checkins[ci].userId;
+          break;
+        }
+      }
     }
-    return false;
+    if (!studentUserId && comment.user) {
+      // 兼容传 user 字符串（V1 字段）
+      for (var ci2 = 0; ci2 < cache.checkins.length; ci2++) {
+        if (cache.checkins[ci2].userName === comment.user || cache.checkins[ci2].user === comment.user) {
+          studentUserId = cache.checkins[ci2].userId;
+          break;
+        }
+      }
+    }
+    if (!studentUserId) {
+      throw new Error('找不到学员 userId，请确认该学员有打卡记录');
+    }
+
+    var data = await _fetchJSON('/api/comments', {
+      method: 'POST',
+      body: JSON.stringify({
+        date: comment.date,
+        planId: comment.planId,
+        planName: comment.planName,
+        studentUserId: studentUserId,
+        content: comment.content
+      })
+    });
+    data = _compatComment(data);
+    cache.comments.push(data);
+    return data;
   }
 
-  // 获取某天某学员的点评
+  function isDateCommented(dateStr, user) {
+    // V2 里用 planId 匹配（更精确），保留旧接口兼容
+    var seen = {};
+    for (var i = 0; i < cache.comments.length; i++) {
+      if (cache.comments[i].date === dateStr) seen[cache.comments[i].planId] = true;
+    }
+    return seen;
+  }
+
   function getCommentByDate(dateStr, user) {
-    var list = getAllComments();
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].date === dateStr && list[i].user === user) return list[i];
+    // 返回该日期第一条点评（V1 语义，V2 实际可能多条）
+    for (var i = 0; i < cache.comments.length; i++) {
+      if (cache.comments[i].date === dateStr) return cache.comments[i];
     }
     return null;
   }
 
-  // 全部点评（按时间倒序）
   function getAllCommentsSorted() {
-    var all = getAllComments();
-    all.sort(function (a, b) { return b.createdAt - a.createdAt; });
+    var all = cache.comments.slice();
+    all.sort(function(a, b) { return b.createdAt - a.createdAt; });
     return all;
   }
 
-  // 按 id 删除点评
-  function deleteCommentById(id) {
-    var list = getAllComments();
-    var filtered = [];
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].id !== id) filtered.push(list[i]);
-    }
-    _save(COMMENTS_KEY, filtered);
+  async function deleteCommentById(id) {
+    await _fetchJSON('/api/comments/' + id, { method: 'DELETE' });
+    cache.comments = cache.comments.filter(function(c) { return c.id !== id; });
   }
 
-  // 判断某条点评是否属于某计划（新数据用 planId，旧数据兜底用 planName）
+  async function _patchComment(id, content) {
+    var data = await _fetchJSON('/api/comments/' + id, {
+      method: 'PATCH',
+      body: JSON.stringify({ content: content })
+    });
+    data = _compatComment(data);
+    for (var i = 0; i < cache.comments.length; i++) {
+      if (cache.comments[i].id === id) { cache.comments[i] = data; break; }
+    }
+    return data;
+  }
+
+  // V1: commentMatchesPlan(comment, planId, planNameEnc)
+  // V2: comment 对象有 planId，直接匹配
   function commentMatchesPlan(comment, planId, planNameEnc) {
+    if (!comment) return false;
     if (comment.planId) return comment.planId === planId;
-    return comment.planName === planNameEnc;
+    // 兜底：用 planName（URL 解码后比较）
+    var name = planNameEnc ? decodeURIComponent(planNameEnc) : null;
+    if (name && comment.planName) return comment.planName === name;
+    return false;
   }
 
-  // 获取某学员的全部点评（按时间倒序）
   function getCommentsByUser(user) {
-    var all = getAllComments();
-    var out = [];
-    for (var i = 0; i < all.length; i++) {
-      if ((all[i].user || '我') === user) out.push(all[i]);
-    }
-    out.sort(function (a, b) { return b.createdAt - a.createdAt; });
-    return out;
+    // V2: user 参数（nickname 字符串）已不精确，改为从缓存取全部
+    var all = cache.comments.slice();
+    all.sort(function(a, b) { return b.createdAt - a.createdAt; });
+    return all;
   }
 
-  // 获取某学员某日某计划的点评（按时间正序）
   function getCommentsByUserPlan(dateStr, user, planId, planNameEnc) {
-    var all = getAllComments();
     var out = [];
-    for (var i = 0; i < all.length; i++) {
-      var c = all[i];
+    for (var i = 0; i < cache.comments.length; i++) {
+      var c = cache.comments[i];
       if (c.date !== dateStr) continue;
-      if ((c.user || '我') !== user) continue;
       if (!commentMatchesPlan(c, planId, planNameEnc)) continue;
       out.push(c);
     }
-    out.sort(function (a, b) { return a.createdAt - b.createdAt; });
+    out.sort(function(a, b) { return a.createdAt - b.createdAt; });
     return out;
   }
 
-  // 一次性数据迁移：user="我" → user="学员"
-  function _migrateUserField() {
-    if (localStorage.getItem('user_migrated_v1')) return;
-    var changed = false;
-    var plans = _load(PLANS_KEY);
-    for (var i = 0; i < plans.length; i++) {
-      if (plans[i].user === '我') { plans[i].user = '学员'; changed = true; }
-    }
-    if (changed) _save(PLANS_KEY, plans);
-
-    var cks = _load(CHECKINS_KEY);
-    changed = false;
-    for (var j = 0; j < cks.length; j++) {
-      if (cks[j].user === '我') { cks[j].user = '学员'; changed = true; }
-      if (!cks[j].user) { cks[j].user = '学员'; changed = true; }
-    }
-    if (changed) _save(CHECKINS_KEY, cks);
-
-    var cms = _load(COMMENTS_KEY);
-    changed = false;
-    for (var k = 0; k < cms.length; k++) {
-      if (cms[k].user === '我') { cms[k].user = '学员'; changed = true; }
-      if (!cms[k].user) { cms[k].user = '学员'; changed = true; }
-    }
-    if (changed) _save(COMMENTS_KEY, cms);
-
-    localStorage.setItem('user_migrated_v1', '1');
+  // ---------- 管理员操作 ----------
+  async function adminListUsers() {
+    return _fetchJSON('/api/admin/users');
   }
-  _migrateUserField();
+
+  async function adminResetPassword(userId) {
+    return _fetchJSON('/api/admin/users/' + userId + '/reset-password', { method: 'POST' });
+  }
+
+  async function adminToggleDisable(userId) {
+    return _fetchJSON('/api/admin/users/' + userId + '/toggle-disable', { method: 'POST' });
+  }
+
+  async function adminDeleteUser(userId) {
+    return _fetchJSON('/api/admin/users/' + userId, { method: 'DELETE' });
+  }
 
   return {
+    // 认证
+    login: login,
+    register: register,
+    logout: logout,
+    changePassword: changePassword,
     getCurrentUser: getCurrentUser,
+    getCurrentUserInfo: getCurrentUserInfo,
+    isLoggedIn: isLoggedIn,
+    // 缓存
+    initCache: initCache,
     // 兼容老接口名
-    getAll: getAllPlans,
-    addPlan: addPlan,
+    getAll: getAll,
     getById: getPlanById,
     update: updatePlan,
     // 计划
     getAllPlans: getAllPlans,
     getPlanById: getPlanById,
     getActionById: getActionById,
+    addPlan: addPlan,
     updatePlan: updatePlan,
     deletePlan: deletePlan,
     // 打卡
@@ -278,8 +457,14 @@ App.storage = (function () {
     getCommentByDate: getCommentByDate,
     getAllCommentsSorted: getAllCommentsSorted,
     deleteCommentById: deleteCommentById,
+    _patchComment: _patchComment,
     commentMatchesPlan: commentMatchesPlan,
     getCommentsByUser: getCommentsByUser,
-    getCommentsByUserPlan: getCommentsByUserPlan
+    getCommentsByUserPlan: getCommentsByUserPlan,
+    // 管理员
+    adminListUsers: adminListUsers,
+    adminResetPassword: adminResetPassword,
+    adminToggleDisable: adminToggleDisable,
+    adminDeleteUser: adminDeleteUser
   };
 })();

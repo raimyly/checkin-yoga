@@ -1,20 +1,52 @@
-// 应用入口
+// 应用入口 V2 — 登录态路由
 App.app = (function () {
   var appEl;
+
+  // 启动
+  async function boot() {
+    appEl = document.getElementById('app');
+
+    // 检查登录态
+    if (App.storage.isLoggedIn()) {
+      // 已登录，尝试初始化缓存
+      await App.storage.initCache().catch(function() {});
+      render();
+    } else {
+      // 未登录，先尝试从 localStorage 清除残留（防止 token 失效后缓存脏数据）
+      renderLogin();
+    }
+  }
 
   function render() {
     appEl = document.getElementById('app');
     var role = App.state.getRole();
 
     if (!role) {
-      renderRolePage();
+      renderLogin();
+      return;
+    }
+
+    // 管理员 → 管理员面板
+    if (role === 'admin') {
+      var view = App.router.getCurrent();
+      if (!view || view === 'login') {
+        view = 'adminPanel';
+        App.router.current = view;
+      }
+      if (view === 'adminPanel') {
+        App.views.adminPanel();
+      } else {
+        view = 'adminPanel';
+        App.router.current = view;
+        App.views.adminPanel();
+      }
+      bindHeaderCommon();
       return;
     }
 
     // 已有角色：根据当前路由渲染对应视图
     var view = App.router.getCurrent();
     if (!view) {
-      // 默认进入角色主页
       view = role === 'student' ? 'studentHome' : 'teacherHome';
       App.router.current = view;
     }
@@ -39,71 +71,231 @@ App.app = (function () {
       render();
     }
 
-    // 给当前页面的标题绑定隐藏切换入口
-    bindSwitchOnHome();
+    bindHeaderCommon();
   }
 
-  // 角色选择页
-  function renderRolePage() {
+  // 登录页
+  function renderLogin() {
     appEl.innerHTML =
       '<div class="role-page">' +
-      '  <h1 id="role-title">运动打卡</h1>' +
-      '  <p class="sub">请选择你的角色</p>' +
-      '  <div class="role-btns">' +
-      '    <button class="role-btn" data-role="student">我是学员</button>' +
-      '    <button class="role-btn" data-role="teacher">我是老师</button>' +
+      '  <h1>运动打卡</h1>' +
+      '  <p class="sub">请登录你的账号</p>' +
+      '  <div class="auth-form">' +
+      '    <input id="login-username" type="text" placeholder="用户名" autocomplete="username">' +
+      '    <input id="login-password" type="password" placeholder="密码" autocomplete="current-password">' +
+      '    <button id="login-btn" class="role-btn">登录</button>' +
+      '    <p class="auth-hint" id="login-error"></p>' +
+      '    <p class="role-tip">还没有账号？<a id="to-register">去注册</a></p>' +
+      '    <p class="role-tip" style="margin-top:12px;font-size:12px;color:#999">管理员预设：admin / 123456</p>' +
       '  </div>' +
-      '  <p class="role-tip">角色选定后不可自行更改</p>' +
       '</div>';
 
-    var btns = appEl.querySelectorAll('.role-btn');
-    for (var i = 0; i < btns.length; i++) {
-      btns[i].addEventListener('click', function () {
-        App.state.setRole(this.getAttribute('data-role'));
+    var errorEl = document.getElementById('login-error');
+    document.getElementById('to-register').addEventListener('click', renderRegister);
+
+    document.getElementById('login-btn').addEventListener('click', async function () {
+      var username = document.getElementById('login-username').value.trim();
+      var password = document.getElementById('login-password').value;
+      errorEl.textContent = '';
+      if (!username || !password) {
+        errorEl.textContent = '请填写用户名和密码';
+        return;
+      }
+      this.disabled = true;
+      this.textContent = '登录中...';
+      try {
+        var user = await App.storage.login(username, password);
+        // 登录成功，渲染主界面
         render();
+      } catch (e) {
+        errorEl.textContent = e.message || '登录失败';
+        this.disabled = false;
+        this.textContent = '登录';
+      }
+    });
+
+    // 回车登录
+    var inputs = document.querySelectorAll('#login-username, #login-password');
+    for (var i = 0; i < inputs.length; i++) {
+      inputs[i].addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') document.getElementById('login-btn').click();
       });
     }
-
-    // 隐藏入口：长按标题3秒 → 切换角色（仅测试用，需已有角色）
-    var title = document.getElementById('role-title');
-    if (title) bindLongPressSwitch(title);
   }
 
-  // 隐藏入口：连续点击标题5次切换角色（仅测试用，避免手机长按菜单冲突）
-  function bindLongPressSwitch(el) {
-    var clickCount = 0;
-    var resetTimer = null;
-    el.addEventListener('click', function () {
-      clickCount++;
-      if (resetTimer) clearTimeout(resetTimer);
-      resetTimer = setTimeout(function () { clickCount = 0; }, 1500);
+  // 注册页
+  function renderRegister() {
+    appEl.innerHTML =
+      '<div class="role-page">' +
+      '  <h1>注册账号</h1>' +
+      '  <p class="sub">填写你的信息开始使用</p>' +
+      '  <div class="auth-form">' +
+      '    <input id="reg-username" type="text" placeholder="用户名（登录用）" maxlength="20">' +
+      '    <input id="reg-nickname" type="text" placeholder="昵称（显示用）" maxlength="20">' +
+      '    <input id="reg-password" type="password" placeholder="密码（至少6位）" autocomplete="new-password">' +
+      '    <div class="role-select">' +
+      '      <label><input type="radio" name="reg-role" value="student" checked> 我是学员</label>' +
+      '      <label><input type="radio" name="reg-role" value="teacher"> 我是老师</label>' +
+      '    </div>' +
+      '    <button id="reg-btn" class="role-btn">注册并登录</button>' +
+      '    <p class="auth-hint" id="reg-error"></p>' +
+      '    <p class="role-tip"><a id="to-login">已有账号，去登录</a></p>' +
+      '  </div>' +
+      '</div>';
 
-      if (clickCount >= 5) {
-        clickCount = 0;
-        var current = App.state.getRole();
-        if (!current) return;
-        var target = current === 'student' ? 'teacher' : 'student';
-        App.state.setRole(target);
-        App.router.current = target === 'student' ? 'studentHome' : 'teacherHome';
-        App.router.params = {};
+    var errorEl = document.getElementById('reg-error');
+    document.getElementById('to-login').addEventListener('click', renderLogin);
+
+    document.getElementById('reg-btn').addEventListener('click', async function () {
+      var username = document.getElementById('reg-username').value.trim();
+      var nickname = document.getElementById('reg-nickname').value.trim();
+      var password = document.getElementById('reg-password').value;
+      var roleEl = document.querySelector('input[name="reg-role"]:checked');
+      var role = roleEl ? roleEl.value : 'student';
+      errorEl.textContent = '';
+
+      if (!username || username.length < 2) { errorEl.textContent = '用户名至少 2 位'; return; }
+      if (!nickname) { errorEl.textContent = '请填写昵称'; return; }
+      if (!password || password.length < 6) { errorEl.textContent = '密码至少 6 位'; return; }
+
+      this.disabled = true;
+      this.textContent = '注册中...';
+      try {
+        var user = await App.storage.register(username, password, nickname, role);
         render();
-        // 用 toast 提示
-        App.state.setToast('已切换到' + (target === 'student' ? '学员' : '老师'));
-        render();
+      } catch (e) {
+        errorEl.textContent = e.message || '注册失败';
+        this.disabled = false;
+        this.textContent = '注册并登录';
       }
     });
   }
 
-  // 给主页标题也绑定（已有角色时）
-  function bindSwitchOnHome() {
-    var titles = document.querySelectorAll('.page-header h1');
-    for (var i = 0; i < titles.length; i++) {
-      bindLongPressSwitch(titles[i]);
-    }
+  // 公共头部绑定：登出按钮、角色显示、修改密码
+  function bindHeaderCommon() {
+    // 检查页面是否已有 header（views 层自己渲染的）
+    var header = document.querySelector('.page-header, .app-header');
+    if (!header) return;
+    // 避免重复绑定
+    if (header.dataset.authBound) return;
+    header.dataset.authBound = '1';
+
+    var user = App.storage.getCurrentUserInfo();
+    if (!user) return;
+
+    // 在 header 右侧追加用户信息、修改密码、登出
+    var right = document.createElement('div');
+    right.style.cssText = 'position:absolute;right:12px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:8px;';
+    var roleLabel = { admin: '管理员', teacher: '老师', student: '学员' }[user.role] || user.role;
+    right.innerHTML =
+      '<span style="font-size:12px;color:#666">' + roleLabel + '：' + escapeHtml(user.nickname || user.username) + '</span>' +
+      '<button id="change-pwd-btn" style="font-size:12px;padding:4px 10px;border:1px solid #ddd;border-radius:14px;background:#fff;cursor:pointer">改密</button>' +
+      '<button id="logout-btn" style="font-size:12px;padding:4px 10px;border:1px solid #ddd;border-radius:14px;background:#fff;cursor:pointer">退出</button>';
+    header.style.position = 'relative';
+    header.appendChild(right);
+
+    document.getElementById('logout-btn').addEventListener('click', async function () {
+      try { await App.storage.logout(); } catch (e) {}
+      App.router.current = null;
+      renderLogin();
+    });
+
+    document.getElementById('change-pwd-btn').addEventListener('click', openChangePasswordModal);
   }
 
-  return { render: render };
+  // 修改密码弹窗
+  function openChangePasswordModal() {
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML =
+      '<div class="modal-box">' +
+      '  <h3>修改密码</h3>' +
+      '  <input id="pwd-old" type="password" placeholder="原密码" autocomplete="current-password">' +
+      '  <input id="pwd-new" type="password" placeholder="新密码（至少6位）" autocomplete="new-password">' +
+      '  <input id="pwd-confirm" type="password" placeholder="再输一次新密码" autocomplete="new-password">' +
+      '  <div class="modal-error" id="pwd-error"></div>' +
+      '  <div class="modal-success" id="pwd-success"></div>' +
+      '  <div class="modal-btns">' +
+      '    <button class="modal-cancel" id="pwd-cancel">取消</button>' +
+      '    <button class="modal-confirm" id="pwd-confirm-btn">确认修改</button>' +
+      '  </div>' +
+      '</div>';
+    document.body.appendChild(overlay);
+
+    function closeModal() {
+      overlay.remove();
+      document.removeEventListener('keydown', onKey);
+    }
+
+    function onKey(e) {
+      if (e.key === 'Escape') closeModal();
+    }
+    document.addEventListener('keydown', onKey);
+
+    // 点击遮罩关闭
+    overlay.addEventListener('click', function (e) {
+      if (e.target === overlay) closeModal();
+    });
+
+    overlay.querySelector('#pwd-cancel').addEventListener('click', closeModal);
+
+    var errorEl = overlay.querySelector('#pwd-error');
+    var successEl = overlay.querySelector('#pwd-success');
+    var confirmBtn = overlay.querySelector('#pwd-confirm-btn');
+
+    async function doSubmit() {
+      var oldPwd = overlay.querySelector('#pwd-old').value;
+      var newPwd = overlay.querySelector('#pwd-new').value;
+      var confirmPwd = overlay.querySelector('#pwd-confirm').value;
+      errorEl.textContent = '';
+      successEl.textContent = '';
+
+      if (!oldPwd) { errorEl.textContent = '请输入原密码'; return; }
+      if (!newPwd || newPwd.length < 6) { errorEl.textContent = '新密码至少 6 位'; return; }
+      if (newPwd !== confirmPwd) { errorEl.textContent = '两次输入的新密码不一致'; return; }
+      if (oldPwd === newPwd) { errorEl.textContent = '新密码不能和原密码相同'; return; }
+
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = '修改中...';
+
+      try {
+        await App.storage.changePassword(oldPwd, newPwd);
+        successEl.textContent = '修改成功！';
+        confirmBtn.textContent = '✓ 已完成';
+        setTimeout(closeModal, 1200);
+      } catch (e) {
+        errorEl.textContent = e.message || '修改失败';
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = '确认修改';
+      }
+    }
+
+    confirmBtn.addEventListener('click', doSubmit);
+
+    // 回车提交
+    var inputs = overlay.querySelectorAll('input');
+    for (var i = 0; i < inputs.length; i++) {
+      inputs[i].addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') doSubmit();
+      });
+    }
+
+    // 聚焦第一个输入框
+    setTimeout(function () { overlay.querySelector('#pwd-old').focus(); }, 50);
+  }
+
+  return { boot: boot, render: render, _forceLogin: function() {
+    App.router.current = null;
+    renderLogin();
+  } };
 })();
 
-// 启动
-App.app.render();
+// 启动（等待 storage 先加载）
+document.addEventListener('DOMContentLoaded', function () {
+  if (App && App.storage) {
+    App.app.boot();
+  } else {
+    // 兜底：延迟启动
+    setTimeout(function () { App.app.boot(); }, 200);
+  }
+});

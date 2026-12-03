@@ -83,6 +83,104 @@ button,
   background: #f0f0f0;
 }
 
+/* ========== 认证表单（登录/注册） ========== */
+.role-page .auth-form {
+  width: 100%;
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.role-page .auth-form input[type="text"],
+.role-page .auth-form input[type="password"] {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  font-size: 15px;
+  border: 1px solid #e0e0e0;
+  border-radius: 10px;
+  background: #fafafa;
+  outline: none;
+  transition: border-color 0.18s, background 0.18s, box-shadow 0.18s;
+}
+
+.role-page .auth-form input[type="text"]:focus,
+.role-page .auth-form input[type="password"]:focus {
+  border-color: #4a90d9;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(74, 144, 217, 0.15);
+}
+
+.role-page .auth-form .role-btn {
+  padding: 14px 16px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(135deg, #4a90d9, #6ba9e8);
+  border: none;
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgba(74, 144, 217, 0.3);
+  cursor: pointer;
+  transition: transform 0.12s, box-shadow 0.18s;
+  letter-spacing: 1px;
+}
+
+.role-page .auth-form .role-btn:hover {
+  box-shadow: 0 6px 16px rgba(74, 144, 217, 0.4);
+}
+
+.role-page .auth-form .role-btn:active {
+  transform: translateY(1px);
+  box-shadow: 0 2px 8px rgba(74, 144, 217, 0.3);
+  background: linear-gradient(135deg, #3d7fc4, #5a9adb);
+}
+
+.role-page .auth-form .auth-hint {
+  color: #e74c3c;
+  font-size: 13px;
+  text-align: center;
+  margin: 0;
+  min-height: 0;
+}
+
+/* 角色单选（注册页） */
+.role-page .auth-form .role-select {
+  display: flex;
+  gap: 12px;
+  margin: 4px 0;
+}
+
+.role-page .auth-form .role-select label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 0;
+  border: 1px solid #e0e0e0;
+  border-radius: 10px;
+  background: #fafafa;
+  font-size: 14px;
+  cursor: pointer;
+  transition: border-color 0.18s, background 0.18s;
+}
+
+.role-page .auth-form .role-select input[type="radio"] {
+  margin: 0;
+  accent-color: #4a90d9;
+}
+
+.role-page .auth-form .role-select input[type="radio"]:checked + span {
+  color: #4a90d9;
+  font-weight: 600;
+}
+
+.role-page .auth-form .role-select label:has(input:checked) {
+  border-color: #4a90d9;
+  background: #f0f7ff;
+}
+
 .role-tip {
   margin-top: 24px;
   font-size: 12px;
@@ -1042,4 +1140,96 @@ textarea.form-input {
 
 .media-close-btn:active {
   background: rgba(255, 255, 255, 0.5);
+}
+
+/* ========== 修改密码模态框 ========== */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 99999;
+  animation: fadeIn 0.18s ease;
+}
+.modal-box {
+  background: #fff;
+  border-radius: 14px;
+  width: 300px;
+  padding: 24px 20px 20px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+  animation: modalPop 0.2s ease;
+}
+.modal-box h3 {
+  margin: 0 0 16px;
+  font-size: 16px;
+  color: #333;
+  text-align: center;
+}
+.modal-box input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.15s;
+}
+.modal-box input:focus {
+  border-color: #4a90d9;
+}
+.modal-box .modal-error {
+  color: #e74c3c;
+  font-size: 12px;
+  min-height: 16px;
+  text-align: center;
+  margin-bottom: 8px;
+}
+.modal-box .modal-success {
+  color: #27ae60;
+  font-size: 12px;
+  text-align: center;
+  margin-bottom: 8px;
+}
+.modal-box .modal-btns {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+.modal-box .modal-cancel,
+.modal-box .modal-confirm {
+  flex: 1;
+  padding: 10px 0;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+.modal-box .modal-cancel {
+  background: #f0f0f0;
+  color: #666;
+}
+.modal-box .modal-confirm {
+  background: #4a90d9;
+  color: #fff;
+}
+.modal-box .modal-cancel:active,
+.modal-box .modal-confirm:active {
+  opacity: 0.8;
+}
+.modal-box .modal-confirm:disabled {
+  background: #a0c4e6;
+  cursor: not-allowed;
+}
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes modalPop {
+  from { opacity: 0; transform: scale(0.9) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
 }

@@ -57,7 +57,7 @@ App.views.actionCheckin = function (params) {
     reader.readAsDataURL(file);
   };
 
-  App.views._submitCheckin = function (planId, actionId) {
+  App.views._submitCheckin = async function (planId, actionId) {
     var durEl = document.getElementById('duration');
     var duration = parseInt(durEl.value, 10);
     if (!duration || duration < 1) {
@@ -66,15 +66,20 @@ App.views.actionCheckin = function (params) {
     }
     var plan = App.storage.getPlanById(planId);
     var action = App.storage.getActionById(planId, actionId);
-    App.storage.addCheckin({
-      planId: planId,
-      planName: plan ? plan.name : '',
-      actionId: actionId,
-      actionDesc: action ? action.desc : '',
-      durationMinutes: duration,
-      mediaDataUrl: pendingMedia,
-      date: App.schedule.ymd(new Date())
-    });
+    try {
+      await App.storage.addCheckin({
+        planId: planId,
+        planName: plan ? plan.name : '',
+        actionId: actionId,
+        actionDesc: action ? action.desc : '',
+        durationMinutes: duration,
+        mediaDataUrl: pendingMedia,
+        date: App.schedule.ymd(new Date())
+      });
+    } catch (e) {
+      alert('打卡失败：' + e.message);
+      return;
+    }
     App.state.setToast('打卡成功');
     App.router.go('todayCheckin', { planId: planId });
   };
