@@ -156,12 +156,24 @@ App.storage = (function () {
     return null;
   }
 
+  // 给 actions 数组里没有 id 的补生成 V1 格式的 id
+  function _ensureActionIds(actions) {
+    if (!Array.isArray(actions)) return actions;
+    for (var i = 0; i < actions.length; i++) {
+      if (!actions[i].id) {
+        actions[i].id = 'a_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+      }
+    }
+    return actions;
+  }
+
   async function addPlan(plan) {
+    var actions = _ensureActionIds(plan.actions || []);
     var data = await _fetchJSON('/api/plans', {
       method: 'POST',
       body: JSON.stringify({
         name: plan.name,
-        actions: plan.actions,
+        actions: actions,
         periodCount: plan.periodCount || (plan.period && plan.period.num) || 1,
         periodUnit: plan.periodUnit || (plan.period && plan.period.unit) || 'week'
       })
@@ -192,6 +204,9 @@ App.storage = (function () {
     }
 
     if (Object.keys(patch).length === 0) return plan;
+
+    // 如果 patch 里有 actions，确保每个都有 id
+    if (patch.actions) patch.actions = _ensureActionIds(patch.actions);
 
     var data = await _fetchJSON('/api/plans/' + id, {
       method: 'PATCH',
