@@ -111,6 +111,10 @@ function _renderFilterBar(tab, users, dates) {
     '<option value="uncommented"' + (f.comment === 'uncommented' ? ' selected' : '') + '>未点评</option>' +
     '</select></div>';
   html += '</div>';
+  // 一键点赞按钮（仅今日打卡 / 全部打卡 tab 显示）
+  if (tab !== 'myComments') {
+    html += '<button class="quick-like-all-btn" onclick="App.views._quickLikeAll(\'' + tab + '\')">👍 一键点赞未点赞项</button>';
+  }
   return html;
 }
 
@@ -146,6 +150,7 @@ function _renderPlanBlock(dateStr, user, planId, plan, status, fromTab, blockId)
   }
   html += '<div class="btn-group">' +
     '<button class="like-btn ' + (status.hasLike ? 'liked' : '') + '" onclick="App.views._teacherQuickLike(\'' + dateStr + '\', \'' + encodeURIComponent(user) + '\', \'' + encodeURIComponent(plan.planName) + '\', \'' + planId + '\', \'' + fromTab + '\')">' + (status.hasLike ? '👍 已赞' : '👍 点赞') + '</button>' +
+    '<button class="secondary-btn" onclick="App.router.go(\'teacherReview\', {date: \'' + dateStr + '\', user: \'' + encodeURIComponent(user) + '\', planName: \'' + encodeURIComponent(plan.planName) + '\', planId: \'' + planId + '\', fromTab: \'' + fromTab + '\'})">查看详情</button>' +
     '<button class="primary-btn" style="flex:1" onclick="App.router.go(\'teacherReview\', {date: \'' + dateStr + '\', user: \'' + encodeURIComponent(user) + '\', planName: \'' + encodeURIComponent(plan.planName) + '\', planId: \'' + planId + '\', fromTab: \'' + fromTab + '\'})">' + (status.hasText ? '修改点评' : '写点评') + '</button>' +
     '</div>';
   html += '</div>';
@@ -458,4 +463,72 @@ App.views._deleteComment = async function (commentId, fromTab) {
   }
   App.state.setToast('已删除');
   App.router.go('teacherHome', { tab: fromTab || 'today' });
+};
+
+// ===== 一键点赞 =====
+// 遍历当前可见的所有学员×计划组合，未点赞的逐一点赞
+App.views._quickLikeAll = async function (tab) {
+  var todayStr = App.schedule.ymd(new Date());
+  var allCheckins = tab === 'today'
+    ? App.storage.getCheckinsByDate(todayStr)
+    : App.storage.getAllCheckinsSorted();
+
+  if (!allCheckins || allCheckins.length === 0) {
+    App.state.setToast('还没有打卡记录');
+    return;
+  }
+
+  // 收集所有 (user, planId, planName, date) 组合
+  var combos = {};
+  for (var i = 0; i < allCheckins.length; i++) {
+    var c = allCheckins[i];
+    var u = c.user || '我';
+    var key = (c.date || todayStr) + '|' + u + '|' + c.planId;
+    if (!combos[key]) combos[key] = { date: c.date || todayStr, user: u, planId: c.planId, planName: c.planName };
+  }
+
+  // 筛选未点赞的
+  var allCms = App.storage.getAllComments();
+  var toLike = [];
+  for (var k in combos) {
+    var combo = combos[k];
+    var liked = false;
+    for (var ci = 0; ci < allCms.length; ci++) {
+      var cm = allCms[ci];
+      if (cm.date !== combo.date) continue;
+      if ((cm.user || '我') !== combo.user) continue;
+      if (cm.content !== '👍') continue;
+      if (!App.storage.commentMatchesPlan(cm, combo.planId, encodeURIComponent(combo.planName))) continue;
+      liked = true;
+      break;
+    }
+    if (!liked) toLike.push(combo);
+  }
+
+  if (toLike.length === 0) {
+    App.state.setToast('全部已点赞 👍');
+    return;
+  }
+
+  if (!confirm('确认点赞这 ' + toLike.length + ' 项未点赞的打卡？')) return;
+
+  var successCount = 0;
+  for (var li = 0; li < toLike.length; li++) {
+    var t = toLike[li];
+    try {
+      await App.storage.addComment({
+        date: t.date,
+        planId: t.planId,
+        planName: t.planName,
+        user: t.user,
+        content: '👍'
+      });
+      successCount++;
+    } catch (e) {
+      // 某个失败不影响其他
+    }
+  }
+
+  App.state.setToast('一键点赞完成 ✅ ' + successCount + ' 项');
+  App.router.go('teacherHome', { tab: tab });
 };

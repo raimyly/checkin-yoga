@@ -39,8 +39,23 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: err.message || '服务器内部错误' });
 });
 
-app.listen(PORT, () => {
-  console.log(`\n🚀 瑜伽打卡服务已启动: http://localhost:${PORT}`);
+// 获取本机局域网 IP（给手机访问用）
+function getLocalIP() {
+  const os = require('os');
+  const ifaces = os.networkInterfaces();
+  for (const name in ifaces) {
+    for (const net of ifaces[name]) {
+      if (net.family === 'IPv4' && !net.internal) return net.address;
+    }
+  }
+  return null;
+}
+
+app.listen(PORT, '0.0.0.0', () => {
+  const localIP = getLocalIP();
+  console.log(`\n🚀 瑜伽打卡服务已启动`);
+  console.log(`   本机访问: http://localhost:${PORT}`);
+  if (localIP) console.log(`   手机访问: http://${localIP}:${PORT}`);
   console.log(`   数据文件: ${path.join(__dirname, '..', 'data', 'yoga.db')}`);
   console.log(`   默认管理员: admin / 123456\n`);
 });

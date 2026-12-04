@@ -36,7 +36,21 @@ App.views.actionCheckin = function (params) {
   var alreadyChecked = App.storage.isActionCheckedToday(planId, actionId, todayStr);
   // forceCheckin：今日无需打卡但仍想打卡时，绕过 skip 拦截
   var forceCheckin = false;
+  var editMode = false;  // 编辑已有打卡
+  var editingCheckin = null;
   var pendingMedia = null;
+
+  // 查找今天已打卡的记录
+  function findTodayCheckin() {
+    var all = App.storage.getAllCheckins();
+    for (var i = 0; i < all.length; i++) {
+      var c = all[i];
+      if (c.planId === planId && c.actionId === actionId && c.date === todayStr) return c;
+    }
+    return null;
+  }
+
+  if (alreadyChecked) editingCheckin = findTodayCheckin();
 
   // —— 所有函数定义提前，确保任何分支下按钮回调都能找到 —— //
 
@@ -84,6 +98,49 @@ App.views.actionCheckin = function (params) {
     App.router.go('todayCheckin', { planId: planId });
   };
 
+  // 进入编辑模式
+  App.views._enterEditCheckin = function () {
+    if (editingCheckin) {
+      pendingMedia = editingCheckin.mediaDataUrl || editingCheckin.mediaUrl || null;
+    }
+    editMode = true;
+    render();
+  };
+
+  // 保存对打卡的修改
+  App.views._saveCheckinEdit = async function () {
+    var durEl = document.getElementById('duration');
+    var duration = parseInt(durEl.value, 10);
+    if (!duration || duration < 1) {
+      alert('请填写正确的练习时长');
+      return;
+    }
+    try {
+      await App.storage.updateCheckin(editingCheckin.id, {
+        durationMinutes: duration,
+        mediaUrl: pendingMedia
+      });
+    } catch (e) {
+      alert('修改失败：' + e.message);
+      return;
+    }
+    App.state.setToast('已修改');
+    App.router.go('todayCheckin', { planId: planId });
+  };
+
+  // 删除打卡
+  App.views._deleteCheckin = async function () {
+    if (!confirm('确定删除这条打卡记录？')) return;
+    try {
+      await App.storage.deleteCheckin(editingCheckin.id);
+    } catch (e) {
+      alert('删除失败：' + e.message);
+      return;
+    }
+    App.state.setToast('已删除');
+    App.router.go('todayCheckin', { planId: planId });
+  };
+
   function renderSkipPage() {
     appEl.innerHTML =
       '<header class="page-header">' +
@@ -107,10 +164,18 @@ App.views.actionCheckin = function (params) {
   }
 
   function render() {
+    var isEditing = editMode && editingCheckin;
+    var existingDuration = isEditing ? editingCheckin.durationMinutes : 10;
+    var titleText = isEditing ? '修改打卡' : '动作打卡';
+    var submitBtnText = isEditing ? '保存修改' : '提交打卡';
+    var submitAction = isEditing
+      ? "App.views._saveCheckinEdit()"
+      : "App.views._submitCheckin('" + planId + "', '" + actionId + "')";
+
     appEl.innerHTML =
       '<header class="page-header">' +
       '  <button class="back-btn" onclick="App.router.go(\'todayCheckin\', {planId: \'' + planId + '\'})">返回</button>' +
-      '  <h1>动作打卡</h1>' +
+      '  <h1>' + titleText + '</h1>' +
       '  <span style="width:40px"></span>' +
       '</header>' +
       '<main class="page-body">' +
@@ -126,7 +191,7 @@ App.views.actionCheckin = function (params) {
 
       '  <div class="level1-block">' +
       '    <div class="level1-title">练习时长（分钟）</div>' +
-      '    <input type="number" id="duration" class="form-input" min="1" value="10">' +
+      '    <input type="number" id="duration" class="form-input" min="1" value="' + existingDuration + '">' +
       '  </div>' +
 
       '  <div class="level1-block">' +
@@ -137,7 +202,9 @@ App.views.actionCheckin = function (params) {
         '    <img class="ref-img" src="' + pendingMedia + '">' : '') +
       '  </div>' +
 
-      '  <button class="primary-btn" onclick="App.views._submitCheckin(\'' + planId + '\', \'' + actionId + '\')">提交打卡</button>' +
+      '  <button class="primary-btn" onclick="' + submitAction + '">' + submitBtnText + '</button>' +
+      (isEditing ?
+        '  <button class="secondary-btn" style="margin-top:8px;color:#e74c3c" onclick="App.views._deleteCheckin()">删除打卡</button>' : '') +
       '  <button class="secondary-btn" style="margin-top:8px" onclick="App.router.go(\'todayCheckin\', {planId: \'' + planId + '\'})">返回</button>' +
       '</main>';
   }
@@ -150,8 +217,12 @@ App.views.actionCheckin = function (params) {
     return;
   }
 
-  // 已打卡提示
-  if (alreadyChecked) {
+  // 已打卡提示（显示详情 + 修改/删除入口）
+  if (alreadyChecked && !editMode) {
+    var ec = editingCheckin || {};
+    var mediaHtml = ec.mediaDataUrl || ec.mediaUrl
+      ? '<img class="ref-img" src="' + (ec.mediaDataUrl || ec.mediaUrl) + '">'
+      : '<div class="empty-tip" style="padding:10px 0">（当时未上传照片/视频）</div>';
     appEl.innerHTML =
       '<header class="page-header">' +
       '  <button class="back-btn" onclick="App.router.go(\'todayCheckin\', {planId: \'' + planId + '\'})">返回</button>' +
@@ -159,9 +230,17 @@ App.views.actionCheckin = function (params) {
       '  <span style="width:40px"></span>' +
       '</header>' +
       '<main class="page-body">' +
-      '  <div class="empty-tip" style="padding:40px 0">该动作今天已打卡 ✓</div>' +
-      '  <button class="primary-btn" onclick="App.router.go(\'todayCheckin\', {planId: \'' + planId + '\'})">继续打卡</button>' +
-      '  <button class="secondary-btn" style="margin-top:8px" onclick="App.router.go(\'studentHome\')">返回</button>' +
+      '  <div class="level1-block">' +
+      '    <div class="level1-title">✅ 今日已打卡</div>' +
+      '    <div class="ref-desc">' + (action.desc || '（无描述）') + '</div>' +
+      '    <div class="ref-freq">练习 ' + (ec.durationMinutes || 0) + ' 分钟 · ' + todayStr + '</div>' +
+      mediaHtml +
+      '  </div>' +
+      '  <div class="btn-group">' +
+      '    <button class="secondary-btn" onclick="App.views._enterEditCheckin()">✏️ 修改</button>' +
+      '    <button class="secondary-btn" style="color:#e74c3c" onclick="App.views._deleteCheckin()">🗑 删除</button>' +
+      '  </div>' +
+      '  <button class="primary-btn" style="margin-top:8px" onclick="App.router.go(\'todayCheckin\', {planId: \'' + planId + '\'})">继续打卡</button>' +
       '</main>';
     return;
   }
