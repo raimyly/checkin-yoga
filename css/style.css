@@ -638,6 +638,16 @@ button,
   margin-bottom: 10px;
 }
 
+.clickable-block {
+  cursor: pointer;
+  transition: box-shadow 0.15s, transform 0.15s;
+  border: 1px solid transparent;
+}
+.clickable-block:hover {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  border-color: #ddd;
+}
+
 .level2-title {
   font-size: 14px;
   font-weight: 600;
@@ -1018,6 +1028,13 @@ textarea.form-input {
   background: #ccc;
   box-shadow: none;
   cursor: not-allowed;
+}
+.quick-like-all-btn.done,
+.quick-like-all-btn.done:hover {
+  background: #aaa;
+  box-shadow: none;
+  color: #fff;
+  cursor: default;
 }
 
 .filter-select {

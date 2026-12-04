@@ -118,9 +118,18 @@ function _renderFilterBar(tab, users, dates) {
   return html;
 }
 
+// 点击打卡块进入详情（子按钮通过 onclick 自带阻断，不再冒泡）
+App.views._jumpToDetail = function (dateStr, user, planName, planId, fromTab, e) {
+  if (e) e.stopPropagation();
+  App.router.go('teacherReview', {
+    date: dateStr, user: user, planName: planName, planId: planId, fromTab: fromTab
+  });
+};
+
 // 渲染单个学员-计划块（带 id 用于滚动定位）
 function _renderPlanBlock(dateStr, user, planId, plan, status, fromTab, blockId) {
-  var html = '<div class="level2-block" style="background:#fff;margin-top:8px" id="' + blockId + '">' +
+  var detailJs = 'App.views._jumpToDetail(\'' + dateStr + '\', \'' + encodeURIComponent(user) + '\', \'' + encodeURIComponent(plan.planName) + '\', \'' + planId + '\', \'' + fromTab + '\', event)';
+  var html = '<div class="level2-block clickable-block" style="background:#fff;margin-top:8px" id="' + blockId + '" onclick="' + detailJs + '">' +
     '<div class="level2-title">' + plan.planName +
     (status.hasLike ? '<span class="tag tag-like">👍 已点赞</span>' : '') +
     (status.hasText ? '<span class="tag tag-done">已点评</span>' : '') +
@@ -135,22 +144,21 @@ function _renderPlanBlock(dateStr, user, planId, plan, status, fromTab, blockId)
       _renderMedia(it.mediaDataUrl) +
       '</div></div>';
   }
-  // 评论区
+  // 评论区（阻断冒泡，防止点删除/点评论气泡也跳到详情）
   if (status.cms.length > 0) {
-    html += '<div class="comment-area">';
+    html += '<div class="comment-area" onclick="event.stopPropagation()">';
     for (var m = 0; m < status.cms.length; m++) {
       var mc = status.cms[m];
       html += '<div class="comment-row">' +
         '<span class="comment-avatar">师</span>' +
         '<div class="comment-bubble">' + (mc.content === '👍' ? '👍' : escapeHtml(mc.content)) + '</div>' +
-        '<button class="comment-del-btn" onclick="App.views._deleteComment(\'' + mc.id + '\', \'' + fromTab + '\')">🗑</button>' +
+        '<button class="comment-del-btn" onclick="App.views._deleteComment(\'' + mc.id + '\', \'' + fromTab + '\', event)">🗑</button>' +
         '</div>';
     }
     html += '</div>';
   }
-  html += '<div class="btn-group">' +
-    '<button class="like-btn ' + (status.hasLike ? 'liked' : '') + '" onclick="App.views._teacherQuickLike(\'' + dateStr + '\', \'' + encodeURIComponent(user) + '\', \'' + encodeURIComponent(plan.planName) + '\', \'' + planId + '\', \'' + fromTab + '\')">' + (status.hasLike ? '👍 已赞' : '👍 点赞') + '</button>' +
-    '<button class="secondary-btn" onclick="App.router.go(\'teacherReview\', {date: \'' + dateStr + '\', user: \'' + encodeURIComponent(user) + '\', planName: \'' + encodeURIComponent(plan.planName) + '\', planId: \'' + planId + '\', fromTab: \'' + fromTab + '\'})">查看详情</button>' +
+  html += '<div class="btn-group" onclick="event.stopPropagation()">' +
+    '<button class="like-btn ' + (status.hasLike ? 'liked' : '') + '" onclick="App.views._teacherQuickLike(\'' + dateStr + '\', \'' + encodeURIComponent(user) + '\', \'' + encodeURIComponent(plan.planName) + '\', \'' + planId + '\', \'' + fromTab + '\', event)">' + (status.hasLike ? '👍 已赞' : '👍 点赞') + '</button>' +
     '<button class="primary-btn" style="flex:1" onclick="App.router.go(\'teacherReview\', {date: \'' + dateStr + '\', user: \'' + encodeURIComponent(user) + '\', planName: \'' + encodeURIComponent(plan.planName) + '\', planId: \'' + planId + '\', fromTab: \'' + fromTab + '\'})">' + (status.hasText ? '修改点评' : '写点评') + '</button>' +
     '</div>';
   html += '</div>';
@@ -507,6 +515,7 @@ App.views._quickLikeAll = async function (tab) {
 
   if (toLike.length === 0) {
     App.state.setToast('全部已点赞 👍');
+    _setQuickLikeBtnDone();
     return;
   }
 
@@ -530,5 +539,21 @@ App.views._quickLikeAll = async function (tab) {
   }
 
   App.state.setToast('一键点赞完成 ✅ ' + successCount + ' 项');
-  App.router.go('teacherHome', { tab: tab });
+  _setQuickLikeBtnDone();
+  // 同时把页面上所有点赞按钮的状态更新为已赞（乐观更新）
+  var pendingLikes = document.querySelectorAll('.like-btn:not(.liked)');
+  for (var pl = 0; pl < pendingLikes.length; pl++) {
+    pendingLikes[pl].classList.add('liked');
+    pendingLikes[pl].textContent = '👍 已赞';
+  }
 };
+
+// 一键点赞按钮 → 变灰 + 显示"已全部点赞"
+function _setQuickLikeBtnDone() {
+  var btn = document.querySelector('.quick-like-all-btn');
+  if (!btn) return;
+  btn.disabled = true;
+  btn.textContent = '✅ 已全部点赞';
+  btn.classList.add('done');
+  btn.style.cursor = 'default';
+}
