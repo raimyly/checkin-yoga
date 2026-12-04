@@ -995,6 +995,31 @@ textarea.form-input {
   max-width: 100%;
 }
 
+.quick-like-all-btn {
+  display: inline-block;
+  margin: 0 auto 16px;
+  padding: 10px 24px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(135deg, #e67e22, #f39c12);
+  border: none;
+  border-radius: 10px;
+  box-shadow: 0 3px 10px rgba(230, 126, 34, 0.3);
+  cursor: pointer;
+  transition: transform 0.1s;
+  text-align: center;
+}
+.quick-like-all-btn:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 4px rgba(230, 126, 34, 0.3);
+}
+.quick-like-all-btn:disabled {
+  background: #ccc;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
 .filter-select {
   flex: 1;
   min-width: 0;

@@ -266,6 +266,31 @@ App.storage = (function () {
     return data;
   }
 
+  async function updateCheckin(id, patch) {
+    var body = {};
+    if (patch.durationMinutes !== undefined) body.durationMinutes = patch.durationMinutes;
+    if (patch.mediaUrl !== undefined) body.mediaUrl = patch.mediaUrl;
+    var data = await _fetchJSON('/api/checkins/' + id, {
+      method: 'PUT',
+      body: JSON.stringify(body)
+    });
+    data = _compatCheckin(data);
+    // 更新缓存
+    for (var i = 0; i < cache.checkins.length; i++) {
+      if (cache.checkins[i].id === id) {
+        cache.checkins[i] = data;
+        break;
+      }
+    }
+    return data;
+  }
+
+  async function deleteCheckin(id) {
+    await _fetchJSON('/api/checkins/' + id, { method: 'DELETE' });
+    cache.checkins = cache.checkins.filter(function(c) { return c.id !== id; });
+    return { ok: true };
+  }
+
   function isActionCheckedToday(planId, actionId, dateStr, user) {
     // V1 签名里 user 参数在 V2 后端无用（后端按 token 过滤），保留兼容
     for (var i = 0; i < cache.checkins.length; i++) {
@@ -447,6 +472,8 @@ App.storage = (function () {
     // 打卡
     getAllCheckins: getAllCheckins,
     addCheckin: addCheckin,
+    updateCheckin: updateCheckin,
+    deleteCheckin: deleteCheckin,
     isActionCheckedToday: isActionCheckedToday,
     getCheckinsByDate: getCheckinsByDate,
     getAllCheckinsSorted: getAllCheckinsSorted,

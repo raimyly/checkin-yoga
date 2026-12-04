@@ -134,6 +134,47 @@ router.post('/', (req, res) => {
   res.json(_rowToCheckin(row));
 });
 
+// PUT /api/checkins/:id — 学生修改自己的打卡（时长、媒体）
+router.put('/:id', (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const row = db.prepare('SELECT * FROM checkins WHERE id = ?').get(id);
+  if (!row) return res.status(404).json({ error: '打卡记录不存在' });
+
+  // 只有学员自己能改
+  if (req.user.role === 'student' && row.user_id !== req.user.id) {
+    return res.status(403).json({ error: '无权修改' });
+  }
+  if (req.user.role !== 'student') {
+    return res.status(403).json({ error: '只有学员可以修改打卡' });
+  }
+
+  const { durationMinutes, mediaUrl } = req.body || {};
+  // 允许只改其中一个字段
+  if (durationMinutes !== undefined && durationMinutes !== null) {
+    if (typeof durationMinutes !== 'number' || durationMinutes < 1) {
+      return res.status(400).json({ error: '时长必须是正整数' });
+    }
+  }
+
+  db.prepare(`
+    UPDATE checkins SET
+      duration_minutes = COALESCE(?, duration_minutes),
+      media_url = ?
+    WHERE id = ?
+  `).run(
+    durationMinutes !== undefined && durationMinutes !== null ? durationMinutes : null,
+    mediaUrl !== undefined ? mediaUrl : row.media_url,
+    id
+  );
+
+  const updated = db.prepare(`
+    SELECT c.*, u.username AS user_name
+    FROM checkins c JOIN users u ON u.id = c.user_id
+    WHERE c.id = ?
+  `).get(id);
+  res.json(_rowToCheckin(updated));
+});
+
 // DELETE /api/checkins/:id — 学生删自己的打卡
 router.delete('/:id', (req, res) => {
   const id = parseInt(req.params.id, 10);
