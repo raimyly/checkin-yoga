@@ -113,9 +113,47 @@ function _renderFilterBar(tab, users, dates) {
   html += '</div>';
   // 一键点赞按钮（仅今日打卡 / 全部打卡 tab 显示）
   if (tab !== 'myComments') {
-    html += '<button class="quick-like-all-btn" onclick="App.views._quickLikeAll(\'' + tab + '\')">👍 一键点赞未点赞项</button>';
+    var unliked = _countUnliked(tab);
+    if (unliked === 0) {
+      html += '<button class="quick-like-all-btn done" disabled style="cursor:default">✅ 已全部点赞</button>';
+    } else {
+      html += '<button class="quick-like-all-btn" onclick="App.views._quickLikeAll(\'' + tab + '\')">👍 一键点赞未点赞项</button>';
+    }
   }
   return html;
+}
+
+// 统计当前 tab 下未点赞的 (date, user, planId) 组合数
+function _countUnliked(tab) {
+  var todayStr = App.schedule.ymd(new Date());
+  var checks = tab === 'today'
+    ? App.storage.getCheckinsByDate(todayStr)
+    : App.storage.getAllCheckinsSorted();
+  if (!checks || checks.length === 0) return 0;
+  var combos = {};
+  for (var i = 0; i < checks.length; i++) {
+    var c = checks[i];
+    var u = c.user || '我';
+    var key = (c.date || todayStr) + '|' + u + '|' + c.planId;
+    if (!combos[key]) combos[key] = { date: c.date || todayStr, user: u, planId: c.planId, planName: c.planName };
+  }
+  var cms = App.storage.getAllComments();
+  var count = 0;
+  for (var k in combos) {
+    var combo = combos[k];
+    var liked = false;
+    for (var ci = 0; ci < cms.length; ci++) {
+      var cm = cms[ci];
+      if (cm.date !== combo.date) continue;
+      if ((cm.user || '我') !== combo.user) continue;
+      if (cm.content !== '👍') continue;
+      if (!App.storage.commentMatchesPlan(cm, combo.planId, encodeURIComponent(combo.planName))) continue;
+      liked = true;
+      break;
+    }
+    if (!liked) count++;
+  }
+  return count;
 }
 
 // 点击打卡块进入详情（子按钮通过 onclick 自带阻断，不再冒泡）
