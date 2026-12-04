@@ -1,4 +1,4 @@
-// 计划路由
+﻿// 计划路由
 const express = require('express');
 const db = require('../db');
 const { requireAuth } = require('../middleware');
@@ -33,7 +33,7 @@ router.get('/', (req, res) => {
   let rows;
   if (me.role === 'student') {
     rows = db.prepare(`
-      SELECT p.*, u.username AS user_name
+      SELECT p.*, COALESCE(u.nickname, u.username) AS user_name
       FROM plans p JOIN users u ON u.id = p.user_id
       WHERE p.user_id = ?
       ORDER BY p.created_at DESC
@@ -42,14 +42,14 @@ router.get('/', (req, res) => {
     // teacher / admin
     if (userId) {
       rows = db.prepare(`
-        SELECT p.*, u.username AS user_name
+        SELECT p.*, COALESCE(u.nickname, u.username) AS user_name
         FROM plans p JOIN users u ON u.id = p.user_id
         WHERE p.user_id = ?
         ORDER BY p.created_at DESC
       `).all(parseInt(userId, 10));
     } else {
       rows = db.prepare(`
-        SELECT p.*, u.username AS user_name
+        SELECT p.*, COALESCE(u.nickname, u.username) AS user_name
         FROM plans p JOIN users u ON u.id = p.user_id
         ORDER BY p.created_at DESC
       `).all();
@@ -62,7 +62,7 @@ router.get('/', (req, res) => {
 router.get('/:id', (req, res) => {
   const id = parseInt(req.params.id, 10);
   const row = db.prepare(`
-    SELECT p.*, u.username AS user_name
+    SELECT p.*, COALESCE(u.nickname, u.username) AS user_name
     FROM plans p JOIN users u ON u.id = p.user_id
     WHERE p.id = ?
   `).get(id);
@@ -92,7 +92,7 @@ router.post('/', (req, res) => {
   `).run(req.user.id, name, JSON.stringify(actions), periodCount || 1, periodUnit || 'day', Date.now());
 
   const row = db.prepare(`
-    SELECT p.*, u.username AS user_name
+    SELECT p.*, COALESCE(u.nickname, u.username) AS user_name
     FROM plans p JOIN users u ON u.id = p.user_id
     WHERE p.id = ?
   `).get(info.lastInsertRowid);
@@ -125,7 +125,7 @@ router.patch('/:id', (req, res) => {
   db.prepare(`UPDATE plans SET ${updates.join(', ')} WHERE id = ?`).run(...vals);
 
   const updated = db.prepare(`
-    SELECT p.*, u.username AS user_name
+    SELECT p.*, COALESCE(u.nickname, u.username) AS user_name
     FROM plans p JOIN users u ON u.id = p.user_id
     WHERE p.id = ?
   `).get(id);
