@@ -1,4 +1,4 @@
-// 打卡记录路由
+﻿// 打卡记录路由
 const express = require('express');
 const db = require('../db');
 const { requireAuth, requireTeacher } = require('../middleware');
@@ -29,7 +29,7 @@ router.get('/', (req, res) => {
   const me = req.user;
 
   let sql = `
-    SELECT c.*, u.username AS user_name
+    SELECT c.*, COALESCE(u.nickname, u.username) AS user_name
     FROM checkins c JOIN users u ON u.id = c.user_id
     WHERE 1=1
   `;
@@ -78,7 +78,7 @@ router.get('/all-sorted', (req, res) => {
   const me = req.user;
 
   let sql = `
-    SELECT c.*, u.username AS user_name
+    SELECT c.*, COALESCE(u.nickname, u.username) AS user_name
     FROM checkins c JOIN users u ON u.id = c.user_id
     WHERE 1=1
   `;
@@ -127,7 +127,7 @@ router.post('/', (req, res) => {
   );
 
   const row = db.prepare(`
-    SELECT c.*, u.username AS user_name
+    SELECT c.*, COALESCE(u.nickname, u.username) AS user_name
     FROM checkins c JOIN users u ON u.id = c.user_id
     WHERE c.id = ?
   `).get(info.lastInsertRowid);
@@ -168,7 +168,7 @@ router.put('/:id', (req, res) => {
   );
 
   const updated = db.prepare(`
-    SELECT c.*, u.username AS user_name
+    SELECT c.*, COALESCE(u.nickname, u.username) AS user_name
     FROM checkins c JOIN users u ON u.id = c.user_id
     WHERE c.id = ?
   `).get(id);

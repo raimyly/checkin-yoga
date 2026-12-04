@@ -1,4 +1,4 @@
-// 老师点评路由
+﻿// 老师点评路由
 const express = require('express');
 const db = require('../db');
 const { requireAuth, requireTeacher } = require('../middleware');
@@ -29,8 +29,8 @@ router.get('/', (req, res) => {
 
   let sql = `
     SELECT c.*,
-      su.username AS student_name,
-      tu.username AS teacher_name
+      COALESCE(su.nickname, su.username) AS student_name,
+      COALESCE(tu.nickname, tu.username) AS teacher_name
     FROM comments c
     JOIN users su ON su.id = c.student_user_id
     LEFT JOIN users tu ON tu.id = c.teacher_user_id
@@ -61,8 +61,8 @@ router.get('/mine', (req, res) => {
   }
   const rows = db.prepare(`
     SELECT c.*,
-      su.username AS student_name,
-      tu.username AS teacher_name
+      COALESCE(su.nickname, su.username) AS student_name,
+      COALESCE(tu.nickname, tu.username) AS teacher_name
     FROM comments c
     JOIN users su ON su.id = c.student_user_id
     LEFT JOIN users tu ON tu.id = c.teacher_user_id
@@ -80,8 +80,8 @@ router.get('/all-sorted', (req, res) => {
   }
   const rows = db.prepare(`
     SELECT c.*,
-      su.username AS student_name,
-      tu.username AS teacher_name
+      COALESCE(su.nickname, su.username) AS student_name,
+      COALESCE(tu.nickname, tu.username) AS teacher_name
     FROM comments c
     JOIN users su ON su.id = c.student_user_id
     LEFT JOIN users tu ON tu.id = c.teacher_user_id
@@ -124,8 +124,8 @@ router.post('/', requireTeacher, (req, res) => {
 
   const row = db.prepare(`
     SELECT c.*,
-      su.username AS student_name,
-      tu.username AS teacher_name
+      COALESCE(su.nickname, su.username) AS student_name,
+      COALESCE(tu.nickname, tu.username) AS teacher_name
     FROM comments c
     JOIN users su ON su.id = c.student_user_id
     LEFT JOIN users tu ON tu.id = c.teacher_user_id
@@ -152,8 +152,8 @@ router.patch('/:id', requireTeacher, (req, res) => {
   db.prepare('UPDATE comments SET content = ? WHERE id = ?').run(content, id);
   const updated = db.prepare(`
     SELECT c.*,
-      su.username AS student_name,
-      tu.username AS teacher_name
+      COALESCE(su.nickname, su.username) AS student_name,
+      COALESCE(tu.nickname, tu.username) AS teacher_name
     FROM comments c
     JOIN users su ON su.id = c.student_user_id
     LEFT JOIN users tu ON tu.id = c.teacher_user_id
