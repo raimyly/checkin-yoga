@@ -33,7 +33,7 @@
 | `js/storage.js` | **数据层（V2 重构）**。fetch API + localStorage token + 内存缓存。读走缓存（同步），写走 fetch（async） | `_fetchJSON` 自动带 `Authorization: Bearer <token>`，401 自动清登录态 + 触发 `App.app._forceLogin()` |
 | `js/schedule.js` | 频率计算：`ymd` 日期格式化、`isActionDue` 判断某日是否应练 | 逻辑大量场景验证过，不要动 |
 | `js/router.js` | 极简 hash 路由：`App.router.go(view, params)` | 新 view 必须在 `app.js` 注册分支 |
-| `js/app.js` | 入口渲染。登录态 → 角色 × 路由 → 调哪个 view | 新 view 加 if/else 分支 |
+| `js/app.js` | 入口渲染。登录态 → 角色 × 路由 → 调哪个 view + `injectStudentBottomNav(currentTab)` 注入底部 nav。每次 render 自动清旧 nav + 去 body padding，避免 teacher/admin 页残留 | 新 view 加 if/else 分支；学员一级入口页必须加 `injectStudentBottomNav('xxx')` 并传 tab 名，二级详情页**不要**传 |
 | `js/views/studentHome.js` | 学员主页：计划卡片 + 打卡日历（折叠/展开） + 新点评横幅 | 底部 nav **显示**（`injectStudentBottomNav('home')`） |
 | `js/views/studentProfile.js` | 学员 "我的"：蓝色渐变资料卡 + 修改昵称 / 修改密码 / 退出登录 | 改昵称走 `PUT /api/auth/nickname`（后端 auth.js），改密码复用 `openChangePasswordModal` |
 | `js/views/teacherHome.js` | 老师主页 3 tab（今日/全部/我的评论）+ 筛选栏 + **一键点赞按钮（含自动检测已点赞状态）** + **打卡卡片可点击跳转详情** + 评论区气泡 | 卡片级 click 和按钮级 click 事件冒泡处理——见 §4 Bug V2-2 |
@@ -82,6 +82,11 @@ V2 所有表用 `INTEGER PRIMARY KEY AUTOINCREMENT`，后端返回给前端前 `
 | 一级块（日期/学员） | `.level1-block` | 浅灰底 `#fafafa`，圆角 10px |
 | 一级标题 | `.level1-title` | 左边粗蓝竖条 `#4a90d9`（3px），加粗 16px |
 | 二级块（计划/学员） | `.level2-block` | 浅灰底，圆角 10px，padding 12px；V2 加 `.clickable-block` 可点击效果 |
+| `.calendar-wrap` → `.cal-scroll` → `.calendar-grid` → `.cal-day.cal-done` | 学员首页打卡日历容器链。折叠态：`.cal-scroll` 限高 112px + `.cal-fade` 渐隐遮罩（opacity 0.4）+ `.cal-toggle-btn` 展开/收起按钮；展开态：`.cal-scroll.cal-expanded` 无高限 |
+| `.cal-plan-tag` | 日期方块里的计划名标签：9px、截断 4 字、灰背景小胶囊 |
+| `.cal-today` | 今日高亮：蓝色 `2px solid #4a90d9` 边框 + 稍大圆角 |
+| `.bottom-nav` / `.bottom-nav-item` / `.bottom-nav-icon` | 学员端底部导航（fixed bottom 58px、4 列 flex）。`.nav-active` 高亮蓝 `#4a90d9`，否则灰 `#999`；**只有一级入口页显示**（studentHome / todayCheckin / studentComments / studentProfile），二级详情页（actionCheckin / createPlan）和老师端不显示。body 需加 `has-bottom-nav` class 给 58px 底部 padding |
+| `.profile-card` / `.profile-row` / `.profile-list` | "我的"页面：蓝色渐变卡片（`linear-gradient 135deg #4a90d9→#6db0f0`）+ 白底设置列表，`.profile-row` 末尾箭头 `›` |
 | 二级标题 | `.level2-title` | 浅蓝竖条 `#90c3ff`，14px |
 | 动作卡片 | `.checkin-item` / `.action-item` | 白底圆角边框 |
 | 动作编号 | `.action-no` | `#4a90d9` 色底白字圆角 |
@@ -116,6 +121,7 @@ V2 所有表用 `INTEGER PRIMARY KEY AUTOINCREMENT`，后端返回给前端前 `
 | V2-2 ★★★ | 卡片点击 + 按钮点击冲突 | `.level2-block` 加了 onclick 跳转详情，但内部 `.btn-group`（点赞/点评）没 `stopPropagation()`，点点赞同时触发跳转 | 在容器 div（`.btn-group`、`.comment-area`）上加 `onclick="event.stopPropagation()"` | **给容器加 stopPropagation，不给每个按钮单独加**——新按钮不会漏 |
 | V2-3 ★★ | 一键点赞按钮初始状态不准 | `_quickLikeAll` 只在点击后调 `_setQuickLikeBtnDone()`，初始渲染时从没检测过"是否已全部点赞" | 新增 `_countUnliked(tab)` 辅助函数，`_renderFilterBar` 渲染时就检查，0 个未点赞直接渲染 disabled 的 `.done` 按钮 | 批量操作按钮的状态检测：既在操作后检查，也在渲染时检查 |
 | V2-4 ★ | Server 重启后所有人 401 | token 存内存 Map，不持久化 | `storage.js._fetchJSON` 统一处理 401 → 清 token + 清缓存 + 跳登录页 | 这是预期行为，不是 bug，但前端必须有自动恢复逻辑 |
+| V2-5 ★★★ | Banner 跳转白跳：学员新点评 banner 点击后跳 todayCheckin 但今日未打卡时目标 DOM 不存在 | `_studentJumpToPlan(planId)` 写 `App.state.pendingJumpBlock = 's-plan-'+planId`，todayCheckin render 末尾用 `document.getElementById(blockId)` 找——但 todayCheckin 只渲染"今日有打卡"的计划块 | Banner 直接改跳 `studentComments`，绕开 todayCheckin 定位；删 `_studentJumpToPlan` 和 todayCheckin 里的 pendingJumpBlock 读代码 | **跳转定位逻辑必须先确认"目标页一定会渲染那个 DOM 元素"，不能假设**——尤其是按日期筛选的列表页 |
 
 ---
 
@@ -205,6 +211,7 @@ if (!v1) db.exec("ALTER TABLE checkins ADD COLUMN media_url TEXT");
 5. **cache bust**：`index.html` 里所有 `?v=N` 必须统一自增，哪怕只改一个 CSS 也得加
 6. **改频率/周期前先确认需求**：`schedule.js` 条件分支背后都有产品规则
 7. **Owner check 不省**：PUT/DELETE checkin/comment 前必须先查 owner，再比对 `row.user_id === req.user.id`
+8. **底部 nav 显隐规则**：学员一级入口页（studentHome / todayCheckin / studentComments / studentProfile）才 `injectStudentBottomNav(tab)`；二级详情页（actionCheckin / createPlan / teacherReview）和 teacher/admin 端**不要调**——nav 注入和 view 渲染解耦，app.js 每次 render 会自动清旧 nav
 
 ---
 
