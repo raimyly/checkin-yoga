@@ -18,6 +18,11 @@ App.app = (function () {
   }
 
   function render() {
+    // 清理底部 nav（teacher/admin 页不显示）
+    document.body.classList.remove('has-bottom-nav');
+    var oldNav = document.querySelector('.bottom-nav');
+    if (oldNav) oldNav.remove();
+
     appEl = document.getElementById('app');
     var role = App.state.getRole();
 
@@ -53,16 +58,22 @@ App.app = (function () {
 
     if (view === 'studentHome' && role === 'student') {
       App.views.studentHome();
+      injectStudentBottomNav('home');
     } else if (view === 'teacherHome' && role === 'teacher') {
       App.views.teacherHome();
     } else if (view === 'createPlan' && role === 'student') {
       App.views.createPlan();
     } else if (view === 'todayCheckin' && role === 'student') {
       App.views.todayCheckin();
+      injectStudentBottomNav('checkin');
     } else if (view === 'actionCheckin' && role === 'student') {
       App.views.actionCheckin(App.router.getParams());
     } else if (view === 'studentComments' && role === 'student') {
       App.views.studentComments();
+      injectStudentBottomNav('comments');
+    } else if (view === 'studentProfile' && role === 'student') {
+      App.views.studentProfile();
+      injectStudentBottomNav('me');
     } else if (view === 'teacherReview' && role === 'teacher') {
       App.views.teacherReview(App.router.getParams());
     } else {
@@ -76,6 +87,11 @@ App.app = (function () {
 
   // 登录页
   function renderLogin() {
+    // 清理底部 nav
+    document.body.classList.remove('has-bottom-nav');
+    var oldNav = document.querySelector('.bottom-nav');
+    if (oldNav) oldNav.remove();
+
     appEl.innerHTML =
       '<div class="role-page">' +
       '  <h1>运动打卡</h1>' +
@@ -171,6 +187,39 @@ App.app = (function () {
     });
   }
 
+  // 注入底部导航栏（仅学员一级入口页）
+  function injectStudentBottomNav(currentTab) {
+    // 二级页（actionCheckin/createPlan）不传 currentTab，不注入
+    if (!currentTab) return;
+
+    // 清理旧的 nav
+    var old = document.querySelector('.bottom-nav');
+    if (old) old.remove();
+
+    // body 加 padding-bottom 避免 fixed nav 遮挡内容
+    document.body.classList.add('has-bottom-nav');
+
+    // active tab 高亮
+    function cls(tab) { return tab === currentTab ? 'nav-active' : ''; }
+
+    var nav = document.createElement('nav');
+    nav.className = 'bottom-nav';
+    nav.innerHTML =
+      '<button class="bottom-nav-item ' + cls('home') + '" onclick="App.router.go(\'studentHome\')">' +
+      '  <span class="bottom-nav-icon">🏠</span><span>首页</span>' +
+      '</button>' +
+      '<button class="bottom-nav-item ' + cls('checkin') + '" onclick="App.router.go(\'todayCheckin\')">' +
+      '  <span class="bottom-nav-icon">📋</span><span>今日打卡</span>' +
+      '</button>' +
+      '<button class="bottom-nav-item ' + cls('comments') + '" onclick="App.router.go(\'studentComments\')">' +
+      '  <span class="bottom-nav-icon">💬</span><span>老师点评</span>' +
+      '</button>' +
+      '<button class="bottom-nav-item ' + cls('me') + '" onclick="App.router.go(\'studentProfile\')">' +
+      '  <span class="bottom-nav-icon">👤</span><span>我的</span>' +
+      '</button>';
+    document.body.appendChild(nav);
+  }
+
   // 公共头部绑定：登出按钮、角色显示、修改密码
   function bindHeaderCommon() {
     // 检查页面是否已有 header（views 层自己渲染的）
@@ -183,13 +232,12 @@ App.app = (function () {
     var user = App.storage.getCurrentUserInfo();
     if (!user) return;
 
-    // 在 header 右侧追加用户信息、修改密码、登出
+    // 在 header 右侧追加用户信息、登出（改密已移到"我的"页面）
     var right = document.createElement('div');
     right.style.cssText = 'position:absolute;right:12px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:8px;';
     var roleLabel = { admin: '管理员', teacher: '老师', student: '学员' }[user.role] || user.role;
     right.innerHTML =
       '<span style="font-size:12px;color:#666">' + roleLabel + '：' + escapeHtml(user.nickname || user.username) + '</span>' +
-      '<button id="change-pwd-btn" style="font-size:12px;padding:4px 10px;border:1px solid #ddd;border-radius:14px;background:#fff;cursor:pointer">改密</button>' +
       '<button id="logout-btn" style="font-size:12px;padding:4px 10px;border:1px solid #ddd;border-radius:14px;background:#fff;cursor:pointer">退出</button>';
     header.style.position = 'relative';
     header.appendChild(right);
@@ -199,8 +247,6 @@ App.app = (function () {
       App.router.current = null;
       renderLogin();
     });
-
-    document.getElementById('change-pwd-btn').addEventListener('click', openChangePasswordModal);
   }
 
   // 修改密码弹窗
@@ -287,7 +333,7 @@ App.app = (function () {
   return { boot: boot, render: render, _forceLogin: function() {
     App.router.current = null;
     renderLogin();
-  } };
+  }, _openChangePassword: openChangePasswordModal };
 })();
 
 // 启动（等待 storage 先加载）

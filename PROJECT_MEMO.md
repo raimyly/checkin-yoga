@@ -17,7 +17,7 @@
 | `server.js` | Express 入口。注册路由、静态文件、SPA fallback、启动 banner（含 admin 默认账号提示） | 启动时会在 `data/yoga.db` 旁打印默认管理员 `admin / 123456` |
 | `db.js` | SQLite 初始化 + 建表 + 预设 admin 账号。WAL 模式 + 外键 + 索引 | 用 `better-sqlite3`（同步 API）。所有表都 `CREATE TABLE IF NOT EXISTS`，幂等；改 schema 必须加新 migration，不能改老列 |
 | `middleware.js` | 鉴权三件套：`requireAuth`（登录）、`requireTeacher`（老师或 admin）、`requireAdmin`。token 存内存 Map | **server 重启 = 所有 token 清空 = 所有人掉线**。前端收到 401 会自动清 localStorage + 跳登录 |
-| `routes/auth.js` | 注册（teacher 限 1、无 admin 自助注册）、登录、登出、改密码、/me、/teacher-count | teacher 名额硬编码 1，加老师名额要改 `auth.js:45` 的判断 |
+| `routes/auth.js` | 注册（teacher 限 1、无 admin 自助注册）、登录、登出、改密码、改昵称（`PUT /nickname`）、/me、/teacher-count | teacher 名额硬编码 1，加老师名额要改 `auth.js:45` 的判断 |
 | `routes/admin.js` | 用户管理：列表、重置密码、禁用/启用、删除（级联删 plans/checkins/comments） | 所有 admin 路由叠加 `requireAuth + requireAdmin` 两层中间件 |
 | `routes/plans.js` | 计划 CRUD。GET 按角色过滤（student 只看自己）；DELETE 级联删（SQLite `ON DELETE CASCADE`） | 所有 SELECT JOIN users 必须用 `COALESCE(u.nickname, u.username) AS user_name`，见 §8 |
 | `routes/checkins.js` | 打卡创建/查询/修改/删除。**PUT/DELETE 必须先校验 `row.user_id === req.user.id`**（owner check）。含防重复打卡 | V2 新增 PUT 和 DELETE（V1 没有）。COALESCE nickname |
@@ -34,7 +34,8 @@
 | `js/schedule.js` | 频率计算：`ymd` 日期格式化、`isActionDue` 判断某日是否应练 | 逻辑大量场景验证过，不要动 |
 | `js/router.js` | 极简 hash 路由：`App.router.go(view, params)` | 新 view 必须在 `app.js` 注册分支 |
 | `js/app.js` | 入口渲染。登录态 → 角色 × 路由 → 调哪个 view | 新 view 加 if/else 分支 |
-| `js/views/studentHome.js` | 学员主页：计划卡片 + 打卡日历（折叠/展开） + 新点评横幅 | — |
+| `js/views/studentHome.js` | 学员主页：计划卡片 + 打卡日历（折叠/展开） + 新点评横幅 | 底部 nav **显示**（`injectStudentBottomNav('home')`） |
+| `js/views/studentProfile.js` | 学员 "我的"：蓝色渐变资料卡 + 修改昵称 / 修改密码 / 退出登录 | 改昵称走 `PUT /api/auth/nickname`（后端 auth.js），改密码复用 `openChangePasswordModal` |
 | `js/views/teacherHome.js` | 老师主页 3 tab（今日/全部/我的评论）+ 筛选栏 + **一键点赞按钮（含自动检测已点赞状态）** + **打卡卡片可点击跳转详情** + 评论区气泡 | 卡片级 click 和按钮级 click 事件冒泡处理——见 §4 Bug V2-2 |
 | `js/views/teacherReview.js` | 老师写/修改点评。`fromTab` 控制提交后回哪个 tab | 提交时替换同三维匹配的文字点评（不是点赞） |
 | `js/views/actionCheckin.js` | 学员单动作打卡。含 skip 分支 + **修改/删除打卡入口（V2 新增）** | **所有函数定义必须在任何 `return` 之前**（V1 踩过） |
@@ -234,3 +235,4 @@ if (!v1) db.exec("ALTER TABLE checkins ADD COLUMN media_url TEXT");
 | 2026-12-05 | feature-quicklike-auto-detect 合并：一键点赞按钮初始渲染就检测已点赞状态，已全部点赞直接显示 disabled 的 done 按钮 |
 | 2026-12-06 | banner 跳转修复：学生新点评 banner 从"跳 todayCheckin 找计划块"改为直接跳 `studentComments`，解决"今日未打卡时 banner 点了白跳"；删除死代码 `_studentJumpToPlan` + `App.state.pendingJumpBlock`（todayCheckin.js） |
 | 2026-12-06 | feature-checkin-calendar 合并：学员首页新增打卡日历。特性：按月展示 + 左右箭头切月 + 折叠态默认（星期头 + 2 行日期，约 112px 高）+ 展开态全月 + 底部渐隐遮罩（0.4 不透明度）+ 已打卡日期绿底 + 日期数字下方显示截断（4 字）后的计划名标签 + 今日蓝框高亮 + sessionStorage 持久化月份和展开状态 |
+| 2026-12-06 | feature-bottom-nav-student 合并：学员端底部导航栏（4 tab：🏠首页 / 📋今日打卡 / 💬老师点评 / 👤我的）。只有一级入口页显示（studentHome / todayCheckin / studentComments / studentProfile）；二级详情页（actionCheckin / createPlan / teacher 端）**不**显示。header 右上角"改密"按钮移除（入口统一到"我的"）。新增后端接口 `PUT /api/auth/nickname` + 前端 `App.storage.updateCurrentUserNickname()`。新增 view `studentProfile.js`（蓝色渐变资料卡 + 改昵称 / 改密码 / 退出） |

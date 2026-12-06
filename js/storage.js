@@ -103,6 +103,17 @@ App.storage = (function () {
     });
   }
 
+  async function updateCurrentUserNickname(nickname) {
+    var res = await _fetchJSON('/api/auth/nickname', {
+      method: 'PUT',
+      body: JSON.stringify({ nickname: nickname })
+    });
+    // 同步更新本地缓存的 user（这样页面刷新前 getCurrentUserInfo() 就能读到新昵称）
+    var u = _getUser();
+    if (u) { u.nickname = nickname; _setUser(u); }
+    return res;
+  }
+
   function getCurrentUser() {
     var u = _getUser();
     if (!u) return '未登录';
@@ -453,6 +464,7 @@ App.storage = (function () {
     register: register,
     logout: logout,
     changePassword: changePassword,
+    updateCurrentUserNickname: updateCurrentUserNickname,
     getCurrentUser: getCurrentUser,
     getCurrentUserInfo: getCurrentUserInfo,
     isLoggedIn: isLoggedIn,
