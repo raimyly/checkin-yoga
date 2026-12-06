@@ -116,17 +116,4 @@ App.views.todayCheckin = function (params) {
     }
   }
 
-  // 待跳转高亮（从横幅点入）
-  var jump = App.state.pendingJumpBlock;
-  if (jump) {
-    setTimeout(function () {
-      var el = document.getElementById(jump);
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        el.classList.add('highlight-flash');
-        setTimeout(function () { el.classList.remove('highlight-flash'); }, 1500);
-      }
-    }, 120);
-    App.state.pendingJumpBlock = null;
-  }
 };

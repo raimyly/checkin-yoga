@@ -96,17 +96,114 @@ App.views.studentHome = function () {
       if (gi > 0) subText += '、';
       subText += grpOrder[gi] + ' ' + grpMap[grpOrder[gi]] + '条';
     }
-    // 跳转到最新点评所在的计划块（按 createdAt 倒序，第一条就是最新）
-    var firstC = newCms[0];
-    var targetPlanId = firstC.planId || '';
-    var jumpClick = targetPlanId
-      ? "App.views._studentJumpToPlan('" + targetPlanId + "')"
-      : "App.router.go('todayCheckin')";
+    // 直接跳到"老师点评"页面（学生的语义就是"看点评"，不要绕今日打卡）
+    var jumpClick = "App.router.go('studentComments')";
     bannerHtml = '<div class="banner" onclick="' + jumpClick + '">' +
       '<div class="banner-title">🔔 老师有 ' + newCms.length + ' 条新点评</div>' +
       '<div class="banner-sub">' + subText + ' · 点击查看</div>' +
       '</div>';
   }
+
+  // ======== 打卡日历 ========
+  // 月份状态：sessionStorage 持久化切月
+  var calRaw = sessionStorage.getItem('studentCalendarMonth');
+  var calYear, calMonthInt;
+  if (calRaw) {
+    var calParts = calRaw.split('-');
+    calYear = parseInt(calParts[0], 10);
+    calMonthInt = parseInt(calParts[1], 10) - 1;
+  } else {
+    var _now = new Date();
+    calYear = _now.getFullYear();
+    calMonthInt = _now.getMonth();
+  }
+  // 展开状态：折叠态只显示 星期头 + 2 行日期；展开态显示全月
+  var calExpanded = sessionStorage.getItem('studentCalendarExpanded') === '1';
+
+  var _wdays = ['日', '一', '二', '三', '四', '五', '六'];
+  var _todayStr = App.schedule.ymd(new Date());
+  var _firstDay = new Date(calYear, calMonthInt, 1);
+  var _daysInMonth = new Date(calYear, calMonthInt + 1, 0).getDate();
+  var _firstWd = _firstDay.getDay(); // 0=日
+
+  // 分组 checkins：key='YYYY-MM-DD', value=array of planName（去重）
+  var _allCks = App.storage.getAllCheckins();
+  var _dayPlansMap = {};
+  for (var ci = 0; ci < _allCks.length; ci++) {
+    var _ck = _allCks[ci];
+    if (!_ck.date) continue;
+    var _cp = _ck.date.split('-');
+    if (parseInt(_cp[0], 10) !== calYear || parseInt(_cp[1], 10) - 1 !== calMonthInt) continue;
+    if (!_dayPlansMap[_ck.date]) _dayPlansMap[_ck.date] = [];
+    if (_dayPlansMap[_ck.date].indexOf(_ck.planName) === -1) {
+      _dayPlansMap[_ck.date].push(_ck.planName);
+    }
+  }
+
+  function _truncateName(name) {
+    if (!name) return '';
+    return name.length > 4 ? name.slice(0, 4) + '…' : name;
+  }
+
+  // 拼日历 HTML
+  var _calHtml = '<div class="calendar-wrap">' +
+    '<div class="calendar-header">' +
+      '<button class="cal-nav-btn" onclick="App.views._navCalendar(-1)">‹</button>' +
+      '<div class="cal-title">' + calYear + ' 年 ' + (calMonthInt + 1) + ' 月</div>' +
+      '<button class="cal-nav-btn" onclick="App.views._navCalendar(1)">›</button>' +
+    '</div>' +
+    '<div class="cal-scroll' + (calExpanded ? ' cal-expanded' : '') + '">' +
+    '<div class="calendar-grid">' +
+      // 星期头
+      '<div class="cal-cell cal-wd">日</div>' +
+      '<div class="cal-cell cal-wd">一</div>' +
+      '<div class="cal-cell cal-wd">二</div>' +
+      '<div class="cal-cell cal-wd">三</div>' +
+      '<div class="cal-cell cal-wd">四</div>' +
+      '<div class="cal-cell cal-wd">五</div>' +
+      '<div class="cal-cell cal-wd">六</div>';
+
+  // 前面的空白天
+  for (var e = 0; e < _firstWd; e++) {
+    _calHtml += '<div class="cal-cell cal-empty"></div>';
+  }
+  // 日期方块
+  for (var d = 1; d <= _daysInMonth; d++) {
+    var padM = (calMonthInt + 1 < 10) ? '0' : '';
+    var padD = (d < 10) ? '0' : '';
+    var dateKey = calYear + '-' + padM + (calMonthInt + 1) + '-' + padD + d;
+    var plans = _dayPlansMap[dateKey];
+    var hasCheckin = plans && plans.length > 0;
+    var isToday = dateKey === _todayStr;
+    var cls = 'cal-cell cal-day';
+    if (hasCheckin) cls += ' cal-done';
+    if (isToday) cls += ' cal-today';
+    _calHtml += '<div class="' + cls + '">' +
+      '<div class="cal-day-num">' + d + '</div>';
+    if (hasCheckin) {
+      _calHtml += '<div class="cal-day-plans">';
+      for (var pi = 0; pi < plans.length; pi++) {
+        _calHtml += '<span class="cal-plan-tag">' + _truncateName(plans[pi]) + '</span>';
+      }
+      _calHtml += '</div>';
+    }
+    _calHtml += '</div>';
+  }
+  _calHtml += '</div>' + // calendar-grid 闭
+    // 渐隐遮罩放 cal-scroll 内部，只裁日历 grid，不影响外部 toggle/legend
+    (calExpanded ? '' : '<div class="cal-fade"></div>') +
+    '</div>' + // cal-scroll 闭
+    // 展开/收起按钮
+    '<div class="cal-toggle">' +
+      '<button class="cal-toggle-btn" onclick="App.views._toggleCalendarExpand()">' +
+      (calExpanded ? '收起全部 ▲' : '下拉显示全部 ▼') +
+      '</button>' +
+    '</div>' +
+    '<div class="cal-legend">' +
+      '<span class="cal-legend-dot cal-legend-done"></span> 已打卡' +
+      '<span class="cal-legend-dot cal-legend-empty"></span> 未打卡' +
+    '</div>' +
+    '</div>'; // calendar-wrap 闭
 
   appEl.innerHTML =
     '<header class="page-header">' +
@@ -115,6 +212,7 @@ App.views.studentHome = function () {
     '</header>' +
     '<main class="page-body">' +
     bannerHtml +
+    _calHtml +
     '  <div class="home-actions">' +
     '    <button class="primary-btn" onclick="App.router.go(\'createPlan\')">+ 创建打卡计划</button>' +
     '    <div class="btn-group" style="margin-top:8px">' +
@@ -139,6 +237,34 @@ App.views.studentHome = function () {
   }
 };
 
+// 日历切月：delta=-1 上月, +1 下月
+App.views._navCalendar = function (delta) {
+  var raw = sessionStorage.getItem('studentCalendarMonth');
+  var y, m;
+  if (raw) {
+    var parts = raw.split('-');
+    y = parseInt(parts[0], 10);
+    m = parseInt(parts[1], 10);
+  } else {
+    var n = new Date();
+    y = n.getFullYear();
+    m = n.getMonth() + 1;
+  }
+  m += delta;
+  if (m < 1) { m = 12; y -= 1; }
+  if (m > 12) { m = 1; y += 1; }
+  sessionStorage.setItem('studentCalendarMonth', y + '-' + (m < 10 ? '0' + m : m));
+  App.views.studentHome();
+};
+
+// 日历展开/收起
+App.views._toggleCalendarExpand = function () {
+  var raw = sessionStorage.getItem('studentCalendarExpanded');
+  var expanded = raw !== '1'; // 取反
+  sessionStorage.setItem('studentCalendarExpanded', expanded ? '1' : '0');
+  App.views.studentHome();
+};
+
 // 开始打卡：以今天为开始日，状态置为进行中，并跳转到该计划的今日打卡页
 App.views._startPlan = async function (planId) {
   try {
@@ -151,12 +277,6 @@ App.views._startPlan = async function (planId) {
     return;
   }
   App.router.go('todayCheckin', { planId: planId });
-};
-
-// 点击横幅：跳转今日打卡并滚动到对应计划块并高亮
-App.views._studentJumpToPlan = function (planId) {
-  App.state.pendingJumpBlock = 's-plan-' + planId;
-  App.router.go('todayCheckin');
 };
 
 // 删除计划：确认后删除计划及关联打卡/点评
