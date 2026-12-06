@@ -119,4 +119,17 @@ router.post('/change-password', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+// 修改昵称（登录后自己改）
+router.put('/nickname', requireAuth, (req, res) => {
+  const { nickname } = req.body || {};
+  if (!nickname || !nickname.trim()) {
+    return res.status(400).json({ error: '昵称不能为空' });
+  }
+  if (nickname.length > 20) {
+    return res.status(400).json({ error: '昵称最多 20 字' });
+  }
+  db.prepare('UPDATE users SET nickname = ? WHERE id = ?').run(nickname.trim(), req.user.id);
+  res.json({ ok: true, nickname: nickname.trim() });
+});
+
 module.exports = router;

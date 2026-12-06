@@ -215,10 +215,6 @@ App.views.studentHome = function () {
     _calHtml +
     '  <div class="home-actions">' +
     '    <button class="primary-btn" onclick="App.router.go(\'createPlan\')">+ 创建打卡计划</button>' +
-    '    <div class="btn-group" style="margin-top:8px">' +
-    '      <button class="secondary-btn" style="margin:0" onclick="App.router.go(\'todayCheckin\')">📋 今日打卡</button>' +
-    '      <button class="secondary-btn" style="margin:0" onclick="App.router.go(\'studentComments\')">💬 老师点评</button>' +
-    '    </div>' +
     '  </div>' +
     '  <h2 class="section-title">我的计划</h2>' +
     listHtml +
