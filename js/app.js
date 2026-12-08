@@ -94,15 +94,14 @@ App.app = (function () {
 
     appEl.innerHTML =
       '<div class="role-page">' +
-      '  <h1>运动打卡</h1>' +
-      '  <p class="sub">请登录你的账号</p>' +
+      '  <h1 class="brand-title">运动打卡</h1>' +
+      '  <p class="sub">每天一点点，遇见更好的自己</p>' +
       '  <div class="auth-form">' +
       '    <input id="login-username" type="text" placeholder="用户名" autocomplete="username">' +
       '    <input id="login-password" type="password" placeholder="密码" autocomplete="current-password">' +
       '    <button id="login-btn" class="role-btn">登录</button>' +
       '    <p class="auth-hint" id="login-error"></p>' +
       '    <p class="role-tip">还没有账号？<a id="to-register">去注册</a></p>' +
-      '    <p class="role-tip" style="margin-top:12px;font-size:12px;color:#999">管理员预设：admin / 123456</p>' +
       '  </div>' +
       '</div>';
 

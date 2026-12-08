@@ -30,12 +30,12 @@
 | `index.html` | 入口。`<script>` 按 **state → storage → schedule → router → views → app** 顺序加载。`?v=N` 防缓存，每次发布必须自增 | 新增脚本必须插到 `app.js` 之前 |
 | `css/style.css` | **唯一样式文件**（~1100+ 行，无预处理器）。全局 class | 新增 class 先 grep 确认不重名 |
 | `js/state.js` | 全局工具：toast、escapeHtml、media viewer、角色存取 | 跨 view 复用放这里 |
-| `js/storage.js` | **数据层（V2 重构）**。fetch API + localStorage token + 内存缓存。读走缓存（同步），写走 fetch（async） | `_fetchJSON` 自动带 `Authorization: Bearer <token>`，401 自动清登录态 + 触发 `App.app._forceLogin()` |
+| `js/storage.js` | **数据层（V2 重构）**。fetch API + localStorage token + 内存缓存。读走缓存（同步），写走 fetch（async） | `_fetchJSON` 自动带 `Authorization: Bearer <token>`。**401 分流**：`/api/auth/login` 的 401 = 用户名/密码错误（抛 Error，不清缓存不跳页）；其他接口 401 = token 过期（清登录态 + 清缓存 + `_forceLogin()`） |
 | `js/schedule.js` | 频率计算：`ymd` 日期格式化、`isActionDue` 判断某日是否应练 | 逻辑大量场景验证过，不要动 |
 | `js/router.js` | 极简 hash 路由：`App.router.go(view, params)` | 新 view 必须在 `app.js` 注册分支 |
 | `js/app.js` | 入口渲染。登录态 → 角色 × 路由 → 调哪个 view + `injectStudentBottomNav(currentTab)` 注入底部 nav。每次 render 自动清旧 nav + 去 body padding，避免 teacher/admin 页残留 | 新 view 加 if/else 分支；学员一级入口页必须加 `injectStudentBottomNav('xxx')` 并传 tab 名，二级详情页**不要**传 |
 | `js/views/studentHome.js` | 学员主页：计划卡片 + 打卡日历（折叠/展开） + 新点评横幅 | 底部 nav **显示**（`injectStudentBottomNav('home')`） |
-| `js/views/studentProfile.js` | 学员 "我的"：蓝色渐变资料卡 + 修改昵称 / 修改密码 / 退出登录 | 改昵称走 `PUT /api/auth/nickname`（后端 auth.js），改密码复用 `openChangePasswordModal` |
+| `js/views/studentProfile.js` | 学员 "我的"：墨绿渐变资料卡 + 修改昵称 / 修改密码 / 退出登录 | 改昵称走 `PUT /api/auth/nickname`（后端 auth.js），改密码复用 `openChangePasswordModal` |
 | `js/views/teacherHome.js` | 老师主页 3 tab（今日/全部/我的评论）+ 筛选栏 + **一键点赞按钮（含自动检测已点赞状态）** + **打卡卡片可点击跳转详情** + 评论区气泡 | 卡片级 click 和按钮级 click 事件冒泡处理——见 §4 Bug V2-2 |
 | `js/views/teacherReview.js` | 老师写/修改点评。`fromTab` 控制提交后回哪个 tab | 提交时替换同三维匹配的文字点评（不是点赞） |
 | `js/views/actionCheckin.js` | 学员单动作打卡。含 skip 分支 + **修改/删除打卡入口（V2 新增）** | **所有函数定义必须在任何 `return` 之前**（V1 踩过） |
@@ -79,23 +79,27 @@ V2 所有表用 `INTEGER PRIMARY KEY AUTOINCREMENT`，后端返回给前端前 `
 
 | 层级 | 代码 class | 视觉 |
 |---|---|---|
-| 一级块（日期/学员） | `.level1-block` | 浅灰底 `#fafafa`，圆角 10px |
-| 一级标题 | `.level1-title` | 左边粗蓝竖条 `#4a90d9`（3px），加粗 16px |
-| 二级块（计划/学员） | `.level2-block` | 浅灰底，圆角 10px，padding 12px；V2 加 `.clickable-block` 可点击效果 |
+| 一级块（日期/学员） | `.level1-block` | 米灰底 `#f4f1ea`，暖灰边框 `#e6e2da`，圆角 10px |
+| 一级标题 | `.level1-title` | 左边粗墨绿竖条 `#6b8f71`（3px），加粗 16px |
+| 二级块（计划/学员） | `.level2-block` | 米灰底 `#f4f1ea`，圆角 10px，padding 12px；V2 加 `.clickable-block` 可点击效果 |
 | `.calendar-wrap` → `.cal-scroll` → `.calendar-grid` → `.cal-day.cal-done` | 学员首页打卡日历容器链。折叠态：`.cal-scroll` 限高 112px + `.cal-fade` 渐隐遮罩（opacity 0.4）+ `.cal-toggle-btn` 展开/收起按钮；展开态：`.cal-scroll.cal-expanded` 无高限 |
 | `.cal-plan-tag` | 日期方块里的计划名标签：9px、截断 4 字、灰背景小胶囊 |
-| `.cal-today` | 今日高亮：蓝色 `2px solid #4a90d9` 边框 + 稍大圆角 |
-| `.bottom-nav` / `.bottom-nav-item` / `.bottom-nav-icon` | 学员端底部导航（fixed bottom 58px、4 列 flex）。`.nav-active` 高亮蓝 `#4a90d9`，否则灰 `#999`；**只有一级入口页显示**（studentHome / todayCheckin / studentComments / studentProfile），二级详情页（actionCheckin / createPlan）和老师端不显示。body 需加 `has-bottom-nav` class 给 58px 底部 padding |
-| `.profile-card` / `.profile-row` / `.profile-list` | "我的"页面：蓝色渐变卡片（`linear-gradient 135deg #4a90d9→#6db0f0`）+ 白底设置列表，`.profile-row` 末尾箭头 `›` |
-| 二级标题 | `.level2-title` | 浅蓝竖条 `#90c3ff`，14px |
-| 动作卡片 | `.checkin-item` / `.action-item` | 白底圆角边框 |
-| 动作编号 | `.action-no` | `#4a90d9` 色底白字圆角 |
-| 评论区 | `.comment-area` + `.comment-row` + `.comment-avatar` + `.comment-bubble` | 气泡 `#f0f7ff`，头像圆形 `#4a90d9` + "师" |
+| `.cal-today` | 今日高亮：墨绿 `1px solid #6b8f71` 边框 |
+| `.bottom-nav` / `.bottom-nav-item` / `.bottom-nav-icon` | 学员端底部导航（fixed bottom 58px、4 列 flex）。`.nav-active` 墨绿 `#6b8f71`，否则灰；**只有一级入口页显示**（studentHome / todayCheckin / studentComments / studentProfile），二级详情页（actionCheckin / createPlan）和老师端不显示。body 需加 `has-bottom-nav` class 给 58px 底部 padding |
+| `.profile-card` / `.profile-row` / `.profile-list` | "我的"页面：墨绿渐变卡片（`linear-gradient 135deg #6b8f71→#8cae91`）+ 白底设置列表，`.profile-row` 末尾箭头 `›` |
+| 二级标题 | `.level2-title` | 浅绿竖条 `#a8c4ad`，14px |
+| 动作卡片 | `.checkin-item` / `.action-item` | 白底圆角边框（边框 `#e6e2da`） |
+| 动作编号 | `.action-no` | 墨绿 `#6b8f71` 色底白字圆角 |
+| 评论区 | `.comment-area` + `.comment-row` + `.comment-avatar` + `.comment-bubble` | 气泡 `#f4f8f4`，头像圆形墨绿 `#6b8f71` + "师" |
 | 横幅 | `.banner` + `.banner-title` + `.banner-list` + `.banner-item` | 橙色渐变 + 呼吸动画 |
 | 筛选栏 | `.filter-bar` + `.filter-item` + `.filter-select-label` + `.filter-select` | 居中 |
-| 一键点赞 | `.quick-like-all-btn` | 橙色渐变按钮；已全部点赞 → `.done` 类（灰色 + disabled） |
-| 可点击卡片 | `.clickable-block` | hover 阴影 + 浅蓝边框（teacherHome 的 plan block 可点跳转详情） |
-| 闪烁高亮 | `.highlight-flash` | 橙色边框闪烁 1.5s |
+| 一键点赞 | `.quick-like-all-btn` | 暖金渐变（`#c9a96e→#d4b476`）按钮；已全部点赞 → `.done` 类（灰色 + disabled） |
+| 可点击卡片 | `.clickable-block` | hover 阴影 + 暖灰边框（teacherHome 的 plan block 可点跳转详情） |
+| 闪烁高亮 | `.highlight-flash` | 暖金 `#b3924e` 边框闪烁 1.5s |
+
+> **2026-12-09 主题色重构**：旧蓝色系（`#4a90d9`）已全部替换为墨绿系（`#6b8f71`）。
+> 主题色常量：主色 `#6b8f71`（墨绿）、强调色 `#c9a96e`（暖金）、背景 `#f0ede7`（米白）、暖灰边框 `#e6e2da`。
+> 新增全局 body 背景 SVG 远山（墨绿色 opacity 0.08），新增登录页 `.brand-title` class（36px/800/letter-spacing 6px）。
 
 **新增元素优先套已有 class，不要重写一套。**
 
@@ -122,6 +126,7 @@ V2 所有表用 `INTEGER PRIMARY KEY AUTOINCREMENT`，后端返回给前端前 `
 | V2-3 ★★ | 一键点赞按钮初始状态不准 | `_quickLikeAll` 只在点击后调 `_setQuickLikeBtnDone()`，初始渲染时从没检测过"是否已全部点赞" | 新增 `_countUnliked(tab)` 辅助函数，`_renderFilterBar` 渲染时就检查，0 个未点赞直接渲染 disabled 的 `.done` 按钮 | 批量操作按钮的状态检测：既在操作后检查，也在渲染时检查 |
 | V2-4 ★ | Server 重启后所有人 401 | token 存内存 Map，不持久化 | `storage.js._fetchJSON` 统一处理 401 → 清 token + 清缓存 + 跳登录页 | 这是预期行为，不是 bug，但前端必须有自动恢复逻辑 |
 | V2-5 ★★★ | Banner 跳转白跳：学员新点评 banner 点击后跳 todayCheckin 但今日未打卡时目标 DOM 不存在 | `_studentJumpToPlan(planId)` 写 `App.state.pendingJumpBlock = 's-plan-'+planId`，todayCheckin render 末尾用 `document.getElementById(blockId)` 找——但 todayCheckin 只渲染"今日有打卡"的计划块 | Banner 直接改跳 `studentComments`，绕开 todayCheckin 定位；删 `_studentJumpToPlan` 和 todayCheckin 里的 pendingJumpBlock 读代码 | **跳转定位逻辑必须先确认"目标页一定会渲染那个 DOM 元素"，不能假设**——尤其是按日期筛选的列表页 |
+| V2-6 ★★★ | 登录失败点了没反应 + 用户名被清空 | `storage.js._fetchJSON` 把**所有** 401 都当成 token 过期，统一清缓存 + `_forceLogin()` —— 登录接口的 401 其实是"用户名或密码错误"，不是 token 问题 | 在 `_fetchJSON` 里判断 `url.includes('/api/auth/login')`，登录 401 单独 throw `Error('用户名或密码错误')`，不清缓存不跳页 | **401 分流**：同一 HTTP 状态码在不同接口里语义可能完全不同，不能一刀切处理 |
 
 ---
 
@@ -243,3 +248,4 @@ if (!v1) db.exec("ALTER TABLE checkins ADD COLUMN media_url TEXT");
 | 2026-12-06 | banner 跳转修复：学生新点评 banner 从"跳 todayCheckin 找计划块"改为直接跳 `studentComments`，解决"今日未打卡时 banner 点了白跳"；删除死代码 `_studentJumpToPlan` + `App.state.pendingJumpBlock`（todayCheckin.js） |
 | 2026-12-06 | feature-checkin-calendar 合并：学员首页新增打卡日历。特性：按月展示 + 左右箭头切月 + 折叠态默认（星期头 + 2 行日期，约 112px 高）+ 展开态全月 + 底部渐隐遮罩（0.4 不透明度）+ 已打卡日期绿底 + 日期数字下方显示截断（4 字）后的计划名标签 + 今日蓝框高亮 + sessionStorage 持久化月份和展开状态 |
 | 2026-12-06 | feature-bottom-nav-student 合并：学员端底部导航栏（4 tab：🏠首页 / 📋今日打卡 / 💬老师点评 / 👤我的）。只有一级入口页显示（studentHome / todayCheckin / studentComments / studentProfile）；二级详情页（actionCheckin / createPlan / teacher 端）**不**显示。header 右上角"改密"按钮移除（入口统一到"我的"）。新增后端接口 `PUT /api/auth/nickname` + 前端 `App.storage.updateCurrentUserNickname()`。新增 view `studentProfile.js`（蓝色渐变资料卡 + 改昵称 / 改密码 / 退出） |
+| 2026-12-09 | **森系疗愈风 UI 重构 + 登录 401 bug 修复**：全局主题从蓝色系（`#4a90d9`）替换为墨绿系（`#6b8f71`），强调色暖金（`#c9a96e`），米白背景加 SVG 远山装饰；登录页标题改 `.brand-title` 样式，副标题改为「每天一点点，遇见更好的自己」；修复 `storage.js` 401 分流逻辑（登录接口 401 = 用户名密码错误，其他 401 = token 过期）；新增阿里云轻量应用服务器部署（47.117.97.96:3000），better-sqlite3 降级到 11.7.0 兼容 Node 20 |
