@@ -110,9 +110,9 @@ App.views.todayCheckin = function (params) {
 
   // 查看今日打卡页时，把今日点评标记为已读
   if (maxCommentTs > 0) {
-    var prev = parseInt(sessionStorage.getItem('studentLastSeenCommentTs') || '0', 10);
+    var prev = App.state.getLastSeenCommentTs();
     if (maxCommentTs > prev) {
-      sessionStorage.setItem('studentLastSeenCommentTs', String(maxCommentTs));
+      App.state.setLastSeenCommentTs(maxCommentTs);
     }
   }
 

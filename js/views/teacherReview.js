@@ -57,7 +57,7 @@ App.views.teacherReview = function (params) {
             '  <div class="checkin-check">✓</div>' +
             '  <div class="checkin-main">' +
             '    <div class="checkin-desc">' + (cc.actionDesc || '（无描述）') + '</div>' +
-            '    <div class="checkin-freq">练习 ' + cc.durationMinutes + ' 分钟</div>' +
+            '    <div class="checkin-freq">练习 ' + App.state.formatDuration(cc.durationMinutes) + '</div>' +
             _renderMedia(cc.mediaDataUrl) +
             '  </div>' +
             '</div>';

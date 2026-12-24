@@ -32,6 +32,13 @@ App.views.studentProfile = function () {
     '    </button>' +
     '  </div>' +
     '  <div class="profile-list" style="margin-top:16px">' +
+    '    <button class="profile-row" onclick="App.router.go(\'archivePlans\')">' +
+    '      <span class="profile-row-icon">📁</span>' +
+    '      <span class="profile-row-label">往期计划</span>' +
+    '      <span class="profile-row-arrow">›</span>' +
+    '    </button>' +
+    '  </div>' +
+    '  <div class="profile-list" style="margin-top:16px">' +
     '    <button class="profile-row" onclick="App.views._logout()">' +
     '      <span class="profile-row-icon">🚪</span>' +
     '      <span class="profile-row-label" style="color:#e74c3c">退出登录</span>' +

@@ -209,7 +209,8 @@ App.storage = (function () {
         name: plan.name,
         actions: actions,
         periodCount: plan.periodCount || (plan.period && plan.period.num) || 1,
-        periodUnit: plan.periodUnit || (plan.period && plan.period.unit) || 'week'
+        periodUnit: plan.periodUnit || (plan.period && plan.period.unit) || 'week',
+        recreatedFrom: plan.recreatedFrom || null
       })
     });
     data = _compatPlan(data);

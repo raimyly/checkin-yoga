@@ -79,6 +79,13 @@ CREATE INDEX IF NOT EXISTS idx_comments_match ON comments(date, plan_id, student
 CREATE INDEX IF NOT EXISTS idx_comments_student ON comments(student_user_id);
 `);
 
+// ---------- 追加迁移 ----------
+// 记录「再练一次」新计划的来源，已有数据库启动时自动补列
+const planColumns = db.prepare('PRAGMA table_info(plans)').all();
+if (!planColumns.some(function (column) { return column.name === 'recreated_from'; })) {
+  db.exec('ALTER TABLE plans ADD COLUMN recreated_from INTEGER');
+}
+
 // ---------- 预设 admin 账号 ----------
 (function ensureAdmin() {
   const row = db.prepare("SELECT id FROM users WHERE username = 'admin'").get();

@@ -16,6 +16,28 @@ App.state = {
   },
   setToast: function (msg) {
     sessionStorage.setItem('toast', msg);
+  },
+
+  // 老师点评已读时间戳：localStorage 持久化 + 按用户区分
+  // 这样查看过之后即使退出重新登录，也不会重复提醒
+  _lastSeenKey: function () {
+    var u = App.storage.getCurrentUserInfo();
+    return 'studentLastSeenCommentTs_' + (u && u.id ? u.id : 'guest');
+  },
+  getLastSeenCommentTs: function () {
+    return parseInt(localStorage.getItem(this._lastSeenKey()) || '0', 10);
+  },
+  setLastSeenCommentTs: function (ts) {
+    localStorage.setItem(this._lastSeenKey(), String(ts));
+  },
+
+  // 数据库仍存分钟（可为小数），展示时精确到秒
+  formatDuration: function (durationMinutes) {
+    var totalSeconds = Math.max(0, Math.round((Number(durationMinutes) || 0) * 60));
+    var minutes = Math.floor(totalSeconds / 60);
+    var seconds = totalSeconds % 60;
+    if (minutes === 0) return seconds + '秒';
+    return minutes + '分' + (seconds > 0 ? seconds + '秒' : '');
   }
 };
 
