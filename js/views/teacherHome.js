@@ -178,7 +178,7 @@ function _renderPlanBlock(dateStr, user, planId, plan, status, fromTab, blockId)
       '<div class="checkin-check">✓</div>' +
       '<div class="checkin-main">' +
       '<div class="checkin-desc">' + (it.actionDesc || '（无描述）') + '</div>' +
-      '<div class="checkin-freq">练习 ' + it.durationMinutes + ' 分钟</div>' +
+      '<div class="checkin-freq">练习 ' + App.state.formatDuration(it.durationMinutes) + '</div>' +
       _renderMedia(it.mediaDataUrl) +
       '</div></div>';
   }

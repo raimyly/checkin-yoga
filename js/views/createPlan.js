@@ -6,6 +6,8 @@ App.views.createPlan = function () {
   var params = App.router.getParams();
   var editPlanId = params.planId || ''; // 有值=编辑模式
   var editPlan = editPlanId ? App.storage.getPlanById(editPlanId) : null;
+  var copyPlan = params.copyFrom ? App.storage.getPlanById(params.copyFrom) : null;
+  var sourcePlan = editPlan || copyPlan;
 
   // 频率类型
   var freqTypes = [
@@ -40,17 +42,9 @@ App.views.createPlan = function () {
   var actions = []; // {desc, mediaDataUrl, frequency}
   var pendingActionMedia = null;
 
-  // 编辑模式：预填已有动作（保留原 id 以便打卡记录关联）
-  if (editPlan && editPlan.actions) {
-    for (var ea = 0; ea < editPlan.actions.length; ea++) {
-      var a = editPlan.actions[ea];
-      actions.push({
-        id: a.id,
-        desc: a.desc,
-        mediaDataUrl: a.mediaDataUrl,
-        frequency: a.frequency
-      });
-    }
+  // 编辑或复制模式：深拷贝预填内容，后续修改不影响原计划
+  if (sourcePlan && Array.isArray(sourcePlan.actions)) {
+    actions = JSON.parse(JSON.stringify(sourcePlan.actions));
   }
 
   // 读文件
@@ -64,9 +58,9 @@ App.views.createPlan = function () {
 
   // 保存当前表单状态，避免 render 重建时丢失
   var formState = {
-    goalName: (editPlan && editPlan.name) ? editPlan.name : '',
-    periodNum: (editPlan && editPlan.period && editPlan.period.num) ? String(editPlan.period.num) : '1',
-    periodUnit: (editPlan && editPlan.period && editPlan.period.unit) ? editPlan.period.unit : 'week',
+    goalName: (sourcePlan && sourcePlan.name) ? sourcePlan.name : '',
+    periodNum: (sourcePlan && sourcePlan.period && sourcePlan.period.num) ? String(sourcePlan.period.num) : '1',
+    periodUnit: (sourcePlan && sourcePlan.period && sourcePlan.period.unit) ? sourcePlan.period.unit : 'week',
     freqType: 'daily',
     actionDesc: ''
   };
@@ -120,7 +114,9 @@ App.views.createPlan = function () {
           '    <div class="action-freq">' + freqText(actions[k].frequency) + '</div>' +
           '  </div>' +
           (actions[k].mediaDataUrl ?
-            '  <img class="action-thumb" src="' + actions[k].mediaDataUrl + '">' : '') +
+            (getMediaType(actions[k].mediaDataUrl) === 'video'
+              ? '  <video class="action-thumb" src="' + actions[k].mediaDataUrl + '" controls preload="metadata"></video>'
+              : '  <img class="action-thumb" src="' + actions[k].mediaDataUrl + '">') : '') +
           '  <button class="text-btn" onclick="App.views._removeAction(' + k + ')">删除</button>' +
           '</div>';
       }
@@ -163,7 +159,7 @@ App.views.createPlan = function () {
       '    </div>' +
       '  </div>' +
 
-      '<button class="primary-btn" style="margin-top:16px" onclick="App.views._savePlan()">' + (editPlan ? '保存修改' : '保存计划') + '</button>' +
+      '<button class="primary-btn" style="margin-top:16px" onclick="App.views._savePlan()">' + (editPlan ? '保存修改' : '创建计划') + '</button>' +
       '</main>';
 
     App.views._onFreqChange(formState.freqType);
@@ -287,7 +283,8 @@ App.views.createPlan = function () {
           name: name,
           actions: actions.slice(),
           periodCount: period.num || 1,
-          periodUnit: period.unit
+          periodUnit: period.unit,
+          recreatedFrom: copyPlan ? copyPlan.id : null
         });
         App.state.setToast('计划「' + name + '」已保存');
       }

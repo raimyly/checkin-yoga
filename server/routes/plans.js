@@ -2,6 +2,7 @@
 const express = require('express');
 const db = require('../db');
 const { requireAuth } = require('../middleware');
+const { isPlanExpired } = require('../planStatus');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -18,7 +19,8 @@ function _rowToPlan(row) {
     actions: actions,
     periodCount: row.period_count,
     periodUnit: row.period_unit,
-    status: row.status,
+    status: isPlanExpired(row) ? 'expired' : row.status,
+    recreatedFrom: row.recreated_from === null || row.recreated_from === undefined ? null : row.recreated_from.toString(),
     startedAt: row.started_at,
     createdAt: row.created_at
   };
@@ -80,16 +82,29 @@ router.post('/', (req, res) => {
   if (req.user.role !== 'student') {
     return res.status(403).json({ error: '只有学员可以创建计划' });
   }
-  const { name, actions, periodCount, periodUnit } = req.body || {};
+  const { name, actions, periodCount, periodUnit, recreatedFrom } = req.body || {};
   if (!name) return res.status(400).json({ error: '请填写计划名称' });
   if (!Array.isArray(actions) || actions.length === 0) {
     return res.status(400).json({ error: '请至少添加一个动作' });
   }
 
+  let recreatedFromId = null;
+  if (recreatedFrom !== undefined && recreatedFrom !== null && recreatedFrom !== '') {
+    const sourcePlan = db.prepare('SELECT * FROM plans WHERE id = ? AND user_id = ?').get(
+      parseInt(recreatedFrom, 10), req.user.id
+    );
+    if (!sourcePlan || !isPlanExpired(sourcePlan)) {
+      return res.status(400).json({ error: '只能从自己的已到期计划再次创建' });
+    }
+    recreatedFromId = sourcePlan.id;
+  }
+
   const info = db.prepare(`
-    INSERT INTO plans (user_id, name, actions, period_count, period_unit, status, created_at)
-    VALUES (?, ?, ?, ?, ?, 'not_started', ?)
-  `).run(req.user.id, name, JSON.stringify(actions), periodCount || 1, periodUnit || 'day', Date.now());
+    INSERT INTO plans (user_id, name, actions, period_count, period_unit, status, recreated_from, created_at)
+    VALUES (?, ?, ?, ?, ?, 'not_started', ?, ?)
+  `).run(
+    req.user.id, name, JSON.stringify(actions), periodCount || 1, periodUnit || 'day', recreatedFromId, Date.now()
+  );
 
   const row = db.prepare(`
     SELECT p.*, COALESCE(u.nickname, u.username) AS user_name

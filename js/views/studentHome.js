@@ -1,15 +1,67 @@
 // 学员主页
 App.views = App.views || {};
 
+// 计划状态文案
+var _PLAN_STATUS_TEXT = {
+  not_started: '未开始',
+  active: '进行中',
+  done: '已完成',
+  expired: '已到期'
+};
+
+// 汇总已通过「再练一次」创建新计划的来源 id
+App.views._recreatedPlanIds = function (plans) {
+  var ids = {};
+  for (var i = 0; i < plans.length; i++) {
+    if (plans[i].recreatedFrom) ids[plans[i].recreatedFrom] = true;
+  }
+  return ids;
+};
+
+// 单个计划卡片（首页与「我的-往期计划」共用）
+App.views._planCardHtml = function (p, recreatedPlanIds) {
+  var repeatBtnHtml = '';
+  if (p.status === 'expired') {
+    if (recreatedPlanIds[p.id]) {
+      repeatBtnHtml = '<span class="plan-recreated-label">已创建新计划</span>';
+    } else {
+      repeatBtnHtml = '<button type="button" class="plan-repeat-btn" onclick="App.router.go(\'createPlan\', {copyFrom: \'' + p.id + '\'})">再练一次</button>';
+    }
+  }
+
+  var cardHtml =
+    '<div class="plan-card">' +
+    '  <div class="plan-name">' + p.name + '</div>' +
+    '  <div class="plan-meta">' +
+    '    <span>动作 ' + p.actions.length + ' 个</span>' +
+    '    <span class="plan-status-wrap">' +
+    '      <span class="plan-status status-' + p.status + '">' + (_PLAN_STATUS_TEXT[p.status] || '') + '</span>' +
+    repeatBtnHtml +
+    '    </span>' +
+    '  </div>';
+
+  // 未开始：显示开始按钮（点击后开始并跳转到该计划的今日打卡页）
+  if (p.status === 'not_started') {
+    cardHtml += '<button class="secondary-btn" onclick="App.views._startPlan(\'' + p.id + '\')">开始打卡</button>';
+  }
+
+  // 进行中：显示继续打卡按钮
+  if (p.status === 'active') {
+    cardHtml += '<button class="secondary-btn" onclick="App.router.go(\'todayCheckin\', {planId: \'' + p.id + '\'})">继续打卡</button>';
+  }
+
+  // 修改 / 删除（已到期项目不再提供修改，只能再练一次或删除）
+  cardHtml += '<div class="plan-card-actions">' +
+    (p.status !== 'expired' ? '<span class="plan-edit-btn" onclick="App.router.go(\'createPlan\', {planId: \'' + p.id + '\'})">修改</span>' : '') +
+    '<span class="plan-del-btn" onclick="App.views._deletePlan(\'' + p.id + '\', \'' + p.name.replace(/'/g, '') + '\')">删除</span>' +
+  '</div>';
+
+  return cardHtml + '</div>';
+};
+
 App.views.studentHome = function () {
   var appEl = document.getElementById('app');
   var plans = App.storage.getAll();
-
-  var statusMap = {
-    not_started: '未开始',
-    active: '进行中',
-    done: '已完成'
-  };
 
   // 频率摘要
   var weekdays = ['一', '二', '三', '四', '五', '六', '日'];
@@ -37,46 +89,34 @@ App.views.studentHome = function () {
     return due;
   }
 
-  // 计划列表
+  // 已通过「再练一次」创建新计划的来源 id
+  var recreatedPlanIds = App.views._recreatedPlanIds(plans);
+
+  // 当前计划与往期计划分组展示
   var listHtml = '';
+  var expiredCards = [];
   if (plans.length === 0) {
     listHtml = '<div class="empty-tip">暂无计划，点击上方按钮创建</div>';
   } else {
     for (var i = 0; i < plans.length; i++) {
       var p = plans[i];
-      var cardHtml =
-        '<div class="plan-card">' +
-        '  <div class="plan-name">' + p.name + '</div>' +
-        '  <div class="plan-meta">' +
-        '    <span>动作 ' + p.actions.length + ' 个</span>' +
-        '    <span class="plan-status status-' + p.status + '">' + (statusMap[p.status] || '') + '</span>' +
-        '  </div>';
-
-      // 未开始：显示开始按钮（点击后开始并跳转到该计划的今日打卡页）
-      if (p.status === 'not_started') {
-        cardHtml += '<button class="secondary-btn" onclick="App.views._startPlan(\'' + p.id + '\')">开始打卡</button>';
-      }
-
-      // 进行中：显示继续打卡按钮
-      if (p.status === 'active') {
-        cardHtml += '<button class="secondary-btn" onclick="App.router.go(\'todayCheckin\', {planId: \'' + p.id + '\'})">继续打卡</button>';
-      }
-
-      // 修改 / 删除（小文字按钮，放右上角，避免和打卡大按钮混淆）
-      cardHtml += '<div class="plan-card-actions">' +
-        '<span class="plan-edit-btn" onclick="App.router.go(\'createPlan\', {planId: \'' + p.id + '\'})">修改</span>' +
-        '<span class="plan-del-btn" onclick="App.views._deletePlan(\'' + p.id + '\', \'' + p.name.replace(/'/g, '') + '\')">删除</span>' +
-      '</div>';
-
-      cardHtml += '</div>';
-      listHtml += cardHtml;
+      var cardHtml = App.views._planCardHtml(p, recreatedPlanIds);
+      if (p.status === 'expired') expiredCards.push(cardHtml);
+      else listHtml += cardHtml;
     }
   }
+
+  // 首页往期计划最多预览 3 条，超过后提示去「我的-往期计划」查看
+  var ARCHIVE_PREVIEW_LIMIT = 3;
+  var expiredListHtml = expiredCards.slice(0, ARCHIVE_PREVIEW_LIMIT).join('');
+  var archiveMoreTipHtml = expiredCards.length > ARCHIVE_PREVIEW_LIMIT
+    ? '<div class="archive-more-tip">需要查看更多往期计划请前往我的-往期计划查看</div>'
+    : '';
 
   // 检测新点评（老师→学员方向）
   var user = App.storage.getCurrentUser();
   var allCms = App.storage.getCommentsByUser(user);
-  var lastSeenTs = parseInt(sessionStorage.getItem('studentLastSeenCommentTs') || '0', 10);
+  var lastSeenTs = App.state.getLastSeenCommentTs();
   var newCms = [];
   for (var ni = 0; ni < allCms.length; ni++) {
     if (allCms[ni].createdAt > lastSeenTs) newCms.push(allCms[ni]);
@@ -205,6 +245,15 @@ App.views.studentHome = function () {
     '</div>' +
     '</div>'; // calendar-wrap 闭
 
+  // ======== 往期计划折叠（默认收起） ========
+  var archiveExpanded = sessionStorage.getItem('studentArchiveExpanded') === '1';
+  var archiveTitleHtml = expiredListHtml
+    ? '<h2 class="section-title section-toggle" onclick="App.views._toggleArchiveExpand()">' +
+      '  <span>往期计划</span>' +
+      '  <span class="section-arrow' + (archiveExpanded ? ' is-open' : '') + '">▾</span>' +
+      '</h2>'
+    : '';
+
   appEl.innerHTML =
     '<header class="page-header">' +
     '  <h1>运动打卡</h1>' +
@@ -217,7 +266,9 @@ App.views.studentHome = function () {
     '    <button class="primary-btn" onclick="App.router.go(\'createPlan\')">+ 创建打卡计划</button>' +
     '  </div>' +
     '  <h2 class="section-title">我的计划</h2>' +
-    listHtml +
+    (listHtml || '<div class="empty-tip">暂无当前计划</div>') +
+    archiveTitleHtml +
+    (archiveExpanded ? expiredListHtml + archiveMoreTipHtml : '') +
     '</main>';
 
   var toast = App.state.getToast();
@@ -258,6 +309,13 @@ App.views._toggleCalendarExpand = function () {
   var raw = sessionStorage.getItem('studentCalendarExpanded');
   var expanded = raw !== '1'; // 取反
   sessionStorage.setItem('studentCalendarExpanded', expanded ? '1' : '0');
+  App.views.studentHome();
+};
+
+// 往期计划展开/收起（默认收起）
+App.views._toggleArchiveExpand = function () {
+  var expanded = sessionStorage.getItem('studentArchiveExpanded') !== '1';
+  sessionStorage.setItem('studentArchiveExpanded', expanded ? '1' : '0');
   App.views.studentHome();
 };
 

@@ -57,5 +57,5 @@ App.views.studentComments = function () {
   for (var t = 0; t < comments.length; t++) {
     if (comments[t].createdAt > maxTs) maxTs = comments[t].createdAt;
   }
-  sessionStorage.setItem('studentLastSeenCommentTs', String(maxTs));
+  App.state.setLastSeenCommentTs(maxTs);
 };

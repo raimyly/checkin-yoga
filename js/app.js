@@ -74,6 +74,9 @@ App.app = (function () {
     } else if (view === 'studentProfile' && role === 'student') {
       App.views.studentProfile();
       injectStudentBottomNav('me');
+    } else if (view === 'archivePlans' && role === 'student') {
+      App.views.archivePlans();
+      injectStudentBottomNav('me');
     } else if (view === 'teacherReview' && role === 'teacher') {
       App.views.teacherReview(App.router.getParams());
     } else {

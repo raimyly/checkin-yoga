@@ -2,6 +2,7 @@
 const express = require('express');
 const db = require('../db');
 const { requireAuth, requireTeacher } = require('../middleware');
+const { isPlanExpired } = require('../planStatus');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -104,12 +105,17 @@ router.post('/', (req, res) => {
   if (!planId || !actionId || !actionDesc || !date) {
     return res.status(400).json({ error: '缺少必要字段' });
   }
+  const parsedDuration = Number(durationMinutes);
+  if (!Number.isFinite(parsedDuration) || parsedDuration <= 0) {
+    return res.status(400).json({ error: '练习时长必须大于 0' });
+  }
 
-  // 确认计划属于当前用户
-  const plan = db.prepare('SELECT id FROM plans WHERE id = ? AND user_id = ?').get(
+  // 确认计划属于当前用户且未到期
+  const plan = db.prepare('SELECT * FROM plans WHERE id = ? AND user_id = ?').get(
     parseInt(planId, 10), req.user.id
   );
   if (!plan) return res.status(400).json({ error: '计划不存在或无权打卡' });
+  if (isPlanExpired(plan)) return res.status(400).json({ error: '计划已到期，不能继续打卡' });
 
   // 防重复打卡（同 plan + action + date）
   const dup = db.prepare(`
@@ -123,7 +129,7 @@ router.post('/', (req, res) => {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     parseInt(planId, 10), planName || '', actionId, actionDesc,
-    durationMinutes || 0, mediaUrl || null, date, req.user.id, Date.now()
+    parsedDuration, mediaUrl || null, date, req.user.id, Date.now()
   );
 
   const row = db.prepare(`
@@ -151,8 +157,8 @@ router.put('/:id', (req, res) => {
   const { durationMinutes, mediaUrl } = req.body || {};
   // 允许只改其中一个字段
   if (durationMinutes !== undefined && durationMinutes !== null) {
-    if (typeof durationMinutes !== 'number' || durationMinutes < 1) {
-      return res.status(400).json({ error: '时长必须是正整数' });
+    if (typeof durationMinutes !== 'number' || !Number.isFinite(durationMinutes) || durationMinutes <= 0) {
+      return res.status(400).json({ error: '练习时长必须大于 0' });
     }
   }
 

@@ -1,4 +1,4 @@
-// 单个动作打卡页：填练习时长 + 可选上传动作照片/视频
+// 单个动作打卡页：手动填写或分段计时 + 可选上传动作照片/视频
 App.views = App.views || {};
 
 App.views.actionCheckin = function (params) {
@@ -39,6 +39,106 @@ App.views.actionCheckin = function (params) {
   var editMode = false;  // 编辑已有打卡
   var editingCheckin = null;
   var pendingMedia = null;
+  var durationMode = 'manual';
+  var manualMinutes = null;
+  var manualSeconds = null;
+  var timerSegments = [];
+  var currentSegment = null;
+  var timerInterval = null;
+
+  if (typeof App.views._stopCheckinTimer === 'function') {
+    App.views._stopCheckinTimer();
+  }
+
+  function stopTimerTicker() {
+    if (timerInterval) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+    }
+  }
+  App.views._stopCheckinTimer = stopTimerTicker;
+
+  function getCurrentSegmentMs() {
+    if (!currentSegment) return 0;
+    return currentSegment.elapsedMs + (currentSegment.running ? Date.now() - currentSegment.startedAt : 0);
+  }
+
+  function getCompletedTimerMs() {
+    return timerSegments.reduce(function (sum, ms) { return sum + ms; }, 0);
+  }
+
+  function getTotalTimerMs() {
+    return getCompletedTimerMs() + getCurrentSegmentMs();
+  }
+
+  function formatTimer(ms) {
+    var totalSeconds = Math.floor(ms / 1000);
+    var hours = Math.floor(totalSeconds / 3600);
+    var minutes = Math.floor((totalSeconds % 3600) / 60);
+    var seconds = totalSeconds % 60;
+    return [hours, minutes, seconds].map(function (n) {
+      return String(n).padStart(2, '0');
+    }).join(':');
+  }
+
+  function timerMinutesText(totalMs) {
+    var totalSeconds = Math.floor(totalMs / 1000);
+    if (totalSeconds <= 0) return '完成一段计时后即可提交';
+    return '提交打卡时长：' + App.state.formatDuration(totalSeconds / 60);
+  }
+
+  function updateTimerDisplays() {
+    var totalEl = document.getElementById('timer-total');
+    if (!totalEl) {
+      stopTimerTicker();
+      return;
+    }
+    var currentEl = document.getElementById('timer-current');
+    var minutesEl = document.getElementById('timer-submit-minutes');
+    var totalMs = getTotalTimerMs();
+    if (currentEl) currentEl.textContent = formatTimer(getCurrentSegmentMs());
+    totalEl.textContent = formatTimer(totalMs);
+    if (minutesEl) minutesEl.textContent = timerMinutesText(totalMs);
+  }
+
+  function startTimerTicker() {
+    stopTimerTicker();
+    updateTimerDisplays();
+    if (currentSegment && currentSegment.running) {
+      timerInterval = setInterval(updateTimerDisplays, 250);
+    }
+  }
+
+  function syncManualDuration() {
+    var minutesEl = document.getElementById('duration-minutes');
+    var secondsEl = document.getElementById('duration-seconds');
+    if (minutesEl) manualMinutes = minutesEl.value;
+    if (secondsEl) manualSeconds = secondsEl.value;
+  }
+
+  function getDurationMinutes() {
+    if (durationMode === 'timer') {
+      if (currentSegment) {
+        alert('请先结束当前分段，再提交打卡');
+        return null;
+      }
+      var totalSeconds = Math.floor(getCompletedTimerMs() / 1000);
+      if (totalSeconds < 1) {
+        alert('请先完成至少 1 秒计时');
+        return null;
+      }
+      return totalSeconds / 60;
+    }
+
+    syncManualDuration();
+    var minutes = manualMinutes === '' ? 0 : Number(manualMinutes);
+    var seconds = manualSeconds === '' ? 0 : Number(manualSeconds);
+    if (!Number.isInteger(minutes) || !Number.isInteger(seconds) || minutes < 0 || seconds < 0 || seconds > 59 || minutes * 60 + seconds < 1) {
+      alert('请填写正确的练习时长（分钟和秒）');
+      return null;
+    }
+    return (minutes * 60 + seconds) / 60;
+  }
 
   // 查找今天已打卡的记录
   function findTodayCheckin() {
@@ -51,6 +151,46 @@ App.views.actionCheckin = function (params) {
   }
 
   if (alreadyChecked) editingCheckin = findTodayCheckin();
+
+  App.views._setDurationMode = function (mode) {
+    if (mode !== 'manual' && mode !== 'timer') return;
+    if (durationMode === mode) return;
+    if (currentSegment) {
+      alert('请先结束当前分段，再切换时长填写方式');
+      return;
+    }
+    syncManualDuration();
+    durationMode = mode;
+    render();
+  };
+
+  App.views._startTimerSegment = function () {
+    if (currentSegment) return;
+    currentSegment = { elapsedMs: 0, startedAt: Date.now(), running: true };
+    render();
+  };
+
+  App.views._pauseTimerSegment = function () {
+    if (!currentSegment || !currentSegment.running) return;
+    currentSegment.elapsedMs += Date.now() - currentSegment.startedAt;
+    currentSegment.startedAt = null;
+    currentSegment.running = false;
+    render();
+  };
+
+  App.views._resumeTimerSegment = function () {
+    if (!currentSegment || currentSegment.running) return;
+    currentSegment.startedAt = Date.now();
+    currentSegment.running = true;
+    render();
+  };
+
+  App.views._finishTimerSegment = function () {
+    if (!currentSegment) return;
+    timerSegments.push(getCurrentSegmentMs());
+    currentSegment = null;
+    render();
+  };
 
   // —— 所有函数定义提前，确保任何分支下按钮回调都能找到 —— //
 
@@ -72,12 +212,8 @@ App.views.actionCheckin = function (params) {
   };
 
   App.views._submitCheckin = async function (planId, actionId) {
-    var durEl = document.getElementById('duration');
-    var duration = parseInt(durEl.value, 10);
-    if (!duration || duration < 1) {
-      alert('请填写正确的练习时长');
-      return;
-    }
+    var duration = getDurationMinutes();
+    if (duration === null) return;
     var plan = App.storage.getPlanById(planId);
     var action = App.storage.getActionById(planId, actionId);
     try {
@@ -109,12 +245,8 @@ App.views.actionCheckin = function (params) {
 
   // 保存对打卡的修改
   App.views._saveCheckinEdit = async function () {
-    var durEl = document.getElementById('duration');
-    var duration = parseInt(durEl.value, 10);
-    if (!duration || duration < 1) {
-      alert('请填写正确的练习时长');
-      return;
-    }
+    var duration = getDurationMinutes();
+    if (duration === null) return;
     try {
       await App.storage.updateCheckin(editingCheckin.id, {
         durationMinutes: duration,
@@ -163,14 +295,72 @@ App.views.actionCheckin = function (params) {
       '</main>';
   }
 
+  function renderTimerPanel() {
+    var statusText = '等待开始';
+    var statusClass = '';
+    if (currentSegment) {
+      statusText = currentSegment.running ? '正在计时' : '已暂停';
+      statusClass = currentSegment.running ? ' is-running' : ' is-paused';
+    } else if (timerSegments.length) {
+      statusText = '可以开始下一段';
+    }
+
+    var controls = '';
+    if (!currentSegment) {
+      controls = '<button type="button" class="timer-btn timer-btn-primary" onclick="App.views._startTimerSegment()">' +
+        (timerSegments.length ? '开始下一段计时' : '开始计时') + '</button>';
+    } else if (currentSegment.running) {
+      controls = '<button type="button" class="timer-btn timer-btn-secondary" onclick="App.views._pauseTimerSegment()">暂停</button>' +
+        '<button type="button" class="timer-btn timer-btn-finish" onclick="App.views._finishTimerSegment()">结束本段</button>';
+    } else {
+      controls = '<button type="button" class="timer-btn timer-btn-primary" onclick="App.views._resumeTimerSegment()">继续计时</button>' +
+        '<button type="button" class="timer-btn timer-btn-finish" onclick="App.views._finishTimerSegment()">结束本段</button>';
+    }
+
+    var segmentListHtml = '';
+    if (timerSegments.length) {
+      segmentListHtml = '<div class="timer-segment-list"><div class="timer-segment-title">已完成分段</div>';
+      for (var i = 0; i < timerSegments.length; i++) {
+        segmentListHtml += '<div class="timer-segment-row"><span>第 ' + (i + 1) + ' 段</span>' +
+          '<strong>' + formatTimer(timerSegments[i]) + '</strong></div>';
+      }
+      segmentListHtml += '</div>';
+    }
+
+    return '<div class="checkin-timer">' +
+      '<div class="timer-head"><span class="timer-status' + statusClass + '">' + statusText + '</span>' +
+      '<span class="timer-segment-count">已完成 ' + timerSegments.length + ' 段</span></div>' +
+      '<div class="timer-display-label">本段计时</div>' +
+      '<div id="timer-current" class="timer-digits">' + formatTimer(getCurrentSegmentMs()) + '</div>' +
+      '<div class="timer-controls">' + controls + '</div>' +
+      '<div class="timer-summary"><span>累计总时长</span><strong id="timer-total">' + formatTimer(getTotalTimerMs()) + '</strong></div>' +
+      '<div id="timer-submit-minutes" class="timer-submit-hint">' + timerMinutesText(getTotalTimerMs()) + '</div>' +
+      segmentListHtml +
+      '<div class="timer-note">暂停时间不计入总时长，提交时保留实际分钟和秒数。</div>' +
+      '</div>';
+  }
+
   function render() {
+    stopTimerTicker();
+    syncManualDuration();
     var isEditing = editMode && editingCheckin;
-    var existingDuration = isEditing ? editingCheckin.durationMinutes : 10;
+    var existingSeconds = isEditing ? Math.round((Number(editingCheckin.durationMinutes) || 0) * 60) : 600;
+    if (manualMinutes === null) {
+      manualMinutes = String(Math.floor(existingSeconds / 60));
+      manualSeconds = String(existingSeconds % 60);
+    }
     var titleText = isEditing ? '修改打卡' : '动作打卡';
     var submitBtnText = isEditing ? '保存修改' : '提交打卡';
     var submitAction = isEditing
       ? "App.views._saveCheckinEdit()"
       : "App.views._submitCheckin('" + planId + "', '" + actionId + "')";
+    var submitDisabled = durationMode === 'timer' && (currentSegment || getCompletedTimerMs() < 1000);
+    var durationBody = durationMode === 'manual'
+      ? '<div class="duration-manual-row">' +
+        '<label class="duration-field"><input type="number" id="duration-minutes" class="form-input" min="0" step="1" value="' + manualMinutes + '"><span>分钟</span></label>' +
+        '<label class="duration-field"><input type="number" id="duration-seconds" class="form-input" min="0" max="59" step="1" value="' + manualSeconds + '"><span>秒</span></label>' +
+        '</div>'
+      : renderTimerPanel();
 
     appEl.innerHTML =
       '<header class="page-header">' +
@@ -190,8 +380,12 @@ App.views.actionCheckin = function (params) {
       '  </div>' +
 
       '  <div class="level1-block">' +
-      '    <div class="level1-title">练习时长（分钟）</div>' +
-      '    <input type="number" id="duration" class="form-input" min="1" value="' + existingDuration + '">' +
+      '    <div class="level1-title">练习时长</div>' +
+      '    <div class="duration-mode-tabs">' +
+      '      <button type="button" class="duration-mode-tab' + (durationMode === 'manual' ? ' is-active' : '') + '" onclick="App.views._setDurationMode(\'manual\')">手动填写</button>' +
+      '      <button type="button" class="duration-mode-tab' + (durationMode === 'timer' ? ' is-active' : '') + '" onclick="App.views._setDurationMode(\'timer\')">计时打卡</button>' +
+      '    </div>' +
+      durationBody +
       '  </div>' +
 
       '  <div class="level1-block">' +
@@ -202,11 +396,13 @@ App.views.actionCheckin = function (params) {
         '    <img class="ref-img" src="' + pendingMedia + '">' : '') +
       '  </div>' +
 
-      '  <button class="primary-btn" onclick="' + submitAction + '">' + submitBtnText + '</button>' +
+      '  <button class="primary-btn' + (submitDisabled ? ' is-disabled' : '') + '"' + (submitDisabled ? ' disabled' : '') + ' onclick="' + submitAction + '">' + submitBtnText + '</button>' +
       (isEditing ?
         '  <button class="secondary-btn" style="margin-top:8px;color:#e74c3c" onclick="App.views._deleteCheckin()">删除打卡</button>' : '') +
       '  <button class="secondary-btn" style="margin-top:8px" onclick="App.router.go(\'todayCheckin\', {planId: \'' + planId + '\'})">返回</button>' +
       '</main>';
+
+    if (durationMode === 'timer') startTimerTicker();
   }
 
   // —— 条件渲染分支 —— //
@@ -233,7 +429,7 @@ App.views.actionCheckin = function (params) {
       '  <div class="level1-block">' +
       '    <div class="level1-title">✅ 今日已打卡</div>' +
       '    <div class="ref-desc">' + (action.desc || '（无描述）') + '</div>' +
-      '    <div class="ref-freq">练习 ' + (ec.durationMinutes || 0) + ' 分钟 · ' + todayStr + '</div>' +
+      '    <div class="ref-freq">练习 ' + App.state.formatDuration(ec.durationMinutes) + ' · ' + todayStr + '</div>' +
       mediaHtml +
       '  </div>' +
       '  <div class="btn-group">' +
