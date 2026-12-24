@@ -29,12 +29,33 @@ cd /var/www/yoga-checkin && git pull && pm2 restart yoga-checkin
 - schema 变更用 `db.exec()` 追加迁移块，**不能改已有 CREATE TABLE**
 - JOIN users 的 SELECT 必须写 `COALESCE(nickname, username) AS xxx_name`
 - 给容器加 `event.stopPropagation()`，不给每个按钮单独加
-- commit 用 feature 分支，合并 main 用 `--no-ff`
 
-## 部署流程（必须遵守）
-1. 本地改代码 → 本地预览 `http://localhost:3000` → **用户确认**
-2. commit + push（**push 由用户手动执行**，沙箱网络连不上 GitHub）
-3. 服务器 `git pull && pm2 restart yoga-checkin`
+## 标准工作流（每次改动都走，必须遵守）
+**全程三次测试：① 分支本地 → ② 并入 main 后本地 → ③ push 后云端。前两次防脏提交，第三次是最终验收。**
+**分工：Agent 负责 1/4/6/7/9，用户负责 3/8/10/11。**
+
+1. **开分支（Agent）**：`git checkout -b feature-xxx`，分支仅本地，**不 push**。
+2. **改代码 + bump cache**：前端任何改动同步 bump `index.html?v=N`。
+3. **用户预览确认**：`node server/server.js` + `http://localhost:3000` 看效果。
+4. **第 1 次测试（分支本地门）**：`npm test`。挂了 → 报失败项 → 回第 2 步；绿 → 继续。
+5. **Agent commit**（在 feature 分支上，本地存档可撤销）。
+6. **Agent 展示改动清单**：`git status --short` + `git diff --stat`，用户确认无误提交。
+7. **合并（Agent）**：`git checkout main` → `git merge --no-ff feature-xxx`。
+8. **第 2 次测试（main 本地门）**：在 main 上再跑 `npm test`，验证「合并动作」本身没出错。挂了 → 回第 2 步。
+9. **Agent 提醒 push 并给出命令**（每次都教用户输入），用户执行：
+   ```powershell
+   git push origin main
+   ```
+10. **第 3 次测试（云端最终验收）**：push 后 GitHub Actions 自动跑 `npm ci` + `npm test`（Node 20 = 线上环境）。云端环境与本地不同，以此为准。红了 → Agent 修复 → 回第 2 步。
+11. **用户部署 + 线上验收**（CI 绿 ≠ 线上更新）：
+   ```bash
+   cd /var/www/yoga-checkin && git pull && pm2 restart yoga-checkin
+   pm2 logs yoga-checkin --lines 5
+   ```
+
+- 本地 `npm test` 用 `DB_PATH=:memory:` 内存库，绝不碰真实 `data/yoga.db`
+- 新增功能/路由时同步补 `test/*.test.js` 用例
+- CI 配置在 `.github/workflows/ci.yml`，push/PR 到 main 自动跑
 
 ## 平台差异
 - **Windows PowerShell 5**：不支持 `&&`，命令一条一条执行；`curl` 是 `Invoke-WebRequest` 别名
