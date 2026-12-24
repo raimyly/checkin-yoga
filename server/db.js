@@ -4,13 +4,13 @@ const fs = require('fs');
 const Database = require('better-sqlite3');
 const bcrypt = require('bcryptjs');
 
-// 确保 data 目录存在
+// 确保 data 目录存在（测试用内存库 DB_PATH=:memory: 时跳过）
 const dataDir = path.join(__dirname, '..', 'data');
-if (!fs.existsSync(dataDir)) {
+if (!process.env.DB_PATH && !fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
 }
 
-const dbPath = path.join(dataDir, 'yoga.db');
+const dbPath = process.env.DB_PATH || path.join(dataDir, 'yoga.db');
 const db = new Database(dbPath);
 
 // WAL 模式提升并发

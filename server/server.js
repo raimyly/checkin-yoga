@@ -51,11 +51,16 @@ function getLocalIP() {
   return null;
 }
 
-app.listen(PORT, '0.0.0.0', () => {
-  const localIP = getLocalIP();
-  console.log(`\n🚀 瑜伽打卡服务已启动`);
-  console.log(`   本机访问: http://localhost:${PORT}`);
-  if (localIP) console.log(`   手机访问: http://${localIP}:${PORT}`);
-  console.log(`   数据文件: ${path.join(__dirname, '..', 'data', 'yoga.db')}`);
-  console.log(`   默认管理员: admin / 123456\n`);
-});
+// 仅在直接运行时启动监听；被测试 import 时只导出 app
+if (require.main === module) {
+  app.listen(PORT, '0.0.0.0', () => {
+    const localIP = getLocalIP();
+    console.log(`\n🚀 瑜伽打卡服务已启动`);
+    console.log(`   本机访问: http://localhost:${PORT}`);
+    if (localIP) console.log(`   手机访问: http://${localIP}:${PORT}`);
+    console.log(`   数据文件: ${path.join(__dirname, '..', 'data', 'yoga.db')}`);
+    console.log(`   默认管理员: admin / 123456\n`);
+  });
+}
+
+module.exports = app;
