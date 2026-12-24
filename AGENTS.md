@@ -57,7 +57,7 @@ cd /var/www/yoga-checkin && git pull && pm2 restart yoga-checkin
 - 本地 `npm test` 用 `DB_PATH=:memory:` 内存库，绝不碰真实 `data/yoga.db`
 - 新增功能/路由时同步补 `test/*.test.js` 用例
 - CI 配置在 `.github/workflows/ci.yml`，push/PR 到 main 自动跑
-- **纯文档改动**（只动 `.md`，不碰代码/前端）可直接在 main 上 commit，无需开分支；只要动了代码/前端就必须走分支流程
+- **纯文档 / CI 配置改动**（只动 `.md` 或 `.github/`）可直接在 main 上 commit，无需开分支；动了业务代码/前端就必须走分支流程
 
 ## 平台差异
 - **Windows PowerShell 5**：不支持 `&&`，命令一条一条执行；`curl` 是 `Invoke-WebRequest` 别名
